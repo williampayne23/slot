@@ -1,0 +1,453 @@
+{
+ "name": "Lexaloffle picks",
+ "carts": [
+  {
+   "name": "Celeste",
+   "author": "noel & maddy",
+   "url": "https://www.lexaloffle.com/bbs/cposts/1/15133.p8.png",
+   "file": "Celeste.p8.png",
+   "sha256": "b8c78f53bc18cd9c8830c794093a3b724d6208de9eae290f0b84403225740188"
+  },
+  {
+   "name": "Celeste Classic 2",
+   "author": "noel",
+   "url": "https://www.lexaloffle.com/bbs/cposts/ce/celeste_classic_2-5.p8.png",
+   "file": "Celeste Classic 2.p8.png",
+   "sha256": "15b1f2639c8dd237ddb1176b1d9f311bb960082b780668e14c0f1d0fd8f8d96d"
+  },
+  {
+   "name": "Birds With Guns",
+   "author": "Yolwoocle",
+   "url": "https://www.lexaloffle.com/bbs/cposts/bi/birdswithguns-5.p8.png",
+   "file": "Birds With Guns.p8.png",
+   "sha256": "552157ac198761b084446ba9335ab44b99b1a09d870765ddb9215fdde1d802f5"
+  },
+  {
+   "name": "High Stakes",
+   "author": "Krystman",
+   "url": "https://www.lexaloffle.com/bbs/cposts/hi/highstakes-2.p8.png",
+   "file": "High Stakes.p8.png",
+   "sha256": "a5cff876236fdc4a225684b43f5acf92cb8e9e06bc12de819dcac521233c3ab6"
+  },
+  {
+   "name": "Porklike",
+   "author": "Krystman",
+   "url": "https://www.lexaloffle.com/bbs/cposts/po/porklike-2.p8.png",
+   "file": "Porklike.p8.png",
+   "sha256": "b9296d1aa75156ed0ab8396e85f15ac30b43459733488361ffde79e100e375e8"
+  },
+  {
+   "name": "Cherry Bomb",
+   "author": "Krystman",
+   "url": "https://www.lexaloffle.com/bbs/cposts/ch/cherrybomb-0.p8.png",
+   "file": "Cherry Bomb.p8.png",
+   "sha256": "e6b223cc8d91fded83605444cf9ef68366e88a987713e5c6bbbf4260163e51e3"
+  },
+  {
+   "name": "Cattle Crisis",
+   "author": "Krystman",
+   "url": "https://www.lexaloffle.com/bbs/cposts/ca/cattlecrisis-1.p8.png",
+   "file": "Cattle Crisis.p8.png",
+   "sha256": "3aef32a3e941d0d105b464004111ab0dcbb7cb6592fc601c1eb622c12d88718e"
+  },
+  {
+   "name": "Dank Tomb",
+   "author": "krajzeg",
+   "url": "https://www.lexaloffle.com/bbs/cposts/da/dank_tomb-0.p8.png",
+   "file": "Dank Tomb.p8.png",
+   "sha256": "c205a876c9a07baebaba795541a3301ece395c0a72b71e8647da38152f15c17d"
+  },
+  {
+   "name": "Low Knight",
+   "author": "krajzeg",
+   "url": "https://www.lexaloffle.com/bbs/cposts/lo/lowknight-1.p8.png",
+   "file": "Low Knight.p8.png",
+   "sha256": "cc0bcb744949ab1efe23a6d1ba211e15a8e02c194c900ddc7ea6700ad87c1680"
+  },
+  {
+   "name": "Solitomb",
+   "author": "krajzeg",
+   "url": "https://www.lexaloffle.com/bbs/cposts/so/solitomb-3.p8.png",
+   "file": "Solitomb.p8.png",
+   "sha256": "77a035485e9a8944bf58f71b7a4eef27ffd3eb2bb31202ca95d8e9e3e923301d"
+  },
+  {
+   "name": "Combo Pool",
+   "author": "NuSan",
+   "url": "https://www.lexaloffle.com/bbs/cposts/co/combopool-0.p8.png",
+   "file": "Combo Pool.p8.png",
+   "sha256": "87f30adb9936668423bcf42fca0470a9b3b1bc7f2268ecb9ddf0b617a7c05edb"
+  },
+  {
+   "name": "Marble Merger",
+   "author": "2darray",
+   "url": "https://www.lexaloffle.com/bbs/cposts/ma/marble_merger-5.p8.png",
+   "file": "Marble Merger.p8.png",
+   "sha256": "9d98592e889a7e8a6efaac2534f09f70b3770d96b521911c36adfefe346f0c07"
+  },
+  {
+   "name": "Into Ruins",
+   "author": "ericb",
+   "url": "https://www.lexaloffle.com/bbs/cposts/in/intoruins-7.p8.png",
+   "file": "Into Ruins.p8.png",
+   "sha256": "6da0e1e3f2bfe0beb0746565f6f8d1773148c652ca18b6d9eedd4fa8dce9c2f4"
+  },
+  {
+   "name": "Pico Driller",
+   "author": "johanp",
+   "url": "https://www.lexaloffle.com/bbs/cposts/pi/picodriller-0.p8.png",
+   "file": "Pico Driller.p8.png",
+   "sha256": "34a1742cff79bd18964eed4d54258e5cc062b371179a1592d802b5915038d9dd"
+  },
+  {
+   "name": "UFO Swamp Odyssey",
+   "author": "paranoidcactus",
+   "url": "https://www.lexaloffle.com/bbs/cposts/uf/ufo-0.p8.png",
+   "file": "UFO Swamp Odyssey.p8.png",
+   "sha256": "47364d1982fed967b4c867a104fd9cade13606cfe505989525979186bb28b9eb"
+  },
+  {
+   "name": "Buns: Bunny Survivor",
+   "author": "unikotoast",
+   "url": "https://www.lexaloffle.com/bbs/cposts/bu/bunnysurvivor-9.p8.png",
+   "file": "Buns Bunny Survivor.p8.png",
+   "sha256": "cf4aa430d43248628c4deba6254beebcb5a43b49a66f6b0efc92f6e3086c8720"
+  },
+  {
+   "name": "Pico Zombie Garden",
+   "author": "FlyingSmog",
+   "url": "https://www.lexaloffle.com/bbs/cposts/fs/fsgupicozombiegarden121-0.p8.png",
+   "file": "Pico Zombie Garden.p8.png",
+   "sha256": "d0dc67bfaa5075ed5e2fc929b512244064ada330d67d826164f5192ccff0faf5"
+  },
+  {
+   "name": "Pico de Pon",
+   "author": "stevelavietes",
+   "url": "https://www.lexaloffle.com/bbs/cposts/pi/picodepon-2.p8.png",
+   "file": "Pico de Pon.p8.png",
+   "sha256": "ef763413c3a2960503acaeea6198deba07f66a9d272b314f820f36dc0a0b561d"
+  },
+  {
+   "name": "R-Type",
+   "author": "TheRoboZ",
+   "url": "https://www.lexaloffle.com/bbs/cposts/rt/rtype-5.p8.png",
+   "file": "R-Type.p8.png",
+   "sha256": "722c24949bf02706c67755bb1bf3200e0a3b711c03554c5f6e8d45870d67431d"
+  },
+  {
+   "name": "PICO-BALL",
+   "author": "Munchkin",
+   "url": "https://www.lexaloffle.com/bbs/cposts/pi/pico_ball-5.p8.png",
+   "file": "PICO-BALL.p8.png",
+   "sha256": "cdc0654b7151129075fe0f7a237f761e266abaf9dad8a93ec23e578d47456616"
+  },
+  {
+   "name": "From Rust To Ash",
+   "author": "LokiStriker",
+   "url": "https://www.lexaloffle.com/bbs/cposts/fr/fromrust_a-4.p8.png",
+   "file": "From Rust To Ash.p8.png",
+   "sha256": "dad6ad27aaa58a1c607fdad5ada47482cb9585073ead43240b16d4afb9363a11"
+  },
+  {
+   "name": "Moss Moss",
+   "author": "noelcody",
+   "url": "https://www.lexaloffle.com/bbs/cposts/mo/mossmoss-18.p8.png",
+   "file": "Moss Moss.p8.png",
+   "sha256": "aebe286c7fec8d1981d2749f71b5f11ba572efeb593d7c64b3e333f974abce5b"
+  },
+  {
+   "name": "Petal Quest",
+   "author": "noelcody",
+   "url": "https://www.lexaloffle.com/bbs/cposts/pe/petal_quest-12.p8.png",
+   "file": "Petal Quest.p8.png",
+   "sha256": "e48b3e8174d4967276bf173968c804ce0dbbd1fc75630ba76fb024a8e45849e5"
+  },
+  {
+   "name": "Linecraft",
+   "author": "El_Nicovw321",
+   "url": "https://www.lexaloffle.com/bbs/cposts/li/linecraft-29.p8.png",
+   "file": "Linecraft.p8.png",
+   "sha256": "5dc927de747d733cc252b4917af41df1fae1390bba13840c303f5a768b3d7286"
+  },
+  {
+   "name": "Snekburd",
+   "author": "Werxzy",
+   "url": "https://www.lexaloffle.com/bbs/cposts/sn/snekburd-8.p8.png",
+   "file": "Snekburd.p8.png",
+   "sha256": "962286865b1b0081bac98116e3ab24f7aa78fe6cd4f4b3322e5afdec9079e83d"
+  },
+  {
+   "name": "Sphongos",
+   "author": "mkoloch",
+   "url": "https://www.lexaloffle.com/bbs/cposts/mk/mk_sphongos-0.p8.png",
+   "file": "Sphongos.p8.png",
+   "sha256": "cc3300038918d3c7376313f999f41a3ef7a1cf293aefa2b9f248babea8f0a450"
+  },
+  {
+   "name": "Carrot Kingdom!",
+   "author": "shoma",
+   "url": "https://www.lexaloffle.com/bbs/cposts/ca/carrot_kingdom_v7-0.p8.png",
+   "file": "Carrot Kingdom!.p8.png",
+   "sha256": "f017c2b3a697c95f69043bee1620652f3874525d7e47a409b3fc32e162e0df93"
+  },
+  {
+   "name": "Beam",
+   "author": "rupees",
+   "url": "https://www.lexaloffle.com/bbs/cposts/be/beam4-6.p8.png",
+   "file": "Beam.p8.png",
+   "sha256": "16173b4fd081c73df4e5244888e4e9f1db937567806b072d6f7f49f3476d5ed5"
+  },
+  {
+   "name": "Super Hat Girl!",
+   "author": "benvium",
+   "url": "https://www.lexaloffle.com/bbs/cposts/su/super_hat_girl-1.p8.png",
+   "file": "Super Hat Girl!.p8.png",
+   "sha256": "863ce8b06639f558bf460fff66f952bbe2d84f8e7b3ab859813fec1d1b8f594f"
+  },
+  {
+   "name": "Top Speed!",
+   "author": "benvium",
+   "url": "https://www.lexaloffle.com/bbs/cposts/to/top_speed-3.p8.png",
+   "file": "Top Speed!.p8.png",
+   "sha256": "15c1f822a5b2c89e0bf22610897ce552d83318830b5bec70668c065c530126c1"
+  },
+  {
+   "name": "Outvain",
+   "author": "Ruva",
+   "url": "https://www.lexaloffle.com/bbs/cposts/ou/outvain1-1.p8.png",
+   "file": "Outvain.p8.png",
+   "sha256": "3d51c7d0b16aede8f8822d03f5d6bd41324fa9ff2e614f56c70bf31d9dd166a5"
+  },
+  {
+   "name": "Cryomancer",
+   "author": "suezou",
+   "url": "https://www.lexaloffle.com/bbs/cposts/cr/cryomancer-4.p8.png",
+   "file": "Cryomancer.p8.png",
+   "sha256": "bfc9f23fdc4aeda995e867b91974393d1d15e567b17ffcf8861fe314e5089090"
+  },
+  {
+   "name": "Crimson Night",
+   "author": "Fictionity",
+   "url": "https://www.lexaloffle.com/bbs/cposts/cr/crimson_night-7.p8.png",
+   "file": "Crimson Night.p8.png",
+   "sha256": "00ab424b1c823e55b9557ce90755b4cf73ec7cdf003a3e622374d5e786b637c5"
+  },
+  {
+   "name": "Dino Sort",
+   "author": "Adam Atomic",
+   "url": "https://www.lexaloffle.com/bbs/cposts/di/dino_sort-1.p8.png",
+   "file": "Dino Sort.p8.png",
+   "sha256": "2a7a2899cea47276b1d47c967bd7722617637929c8316256c7005cf07ac174b3"
+  },
+  {
+   "name": "Mole Mole",
+   "author": "Adam Atomic",
+   "url": "https://www.lexaloffle.com/bbs/cposts/mo/molemole-1.p8.png",
+   "file": "Mole Mole.p8.png",
+   "sha256": "8fe14c55a83ffcac13010c789b3efb4c98af82b243e64e5f6f9b31f5dc194d53"
+  },
+  {
+   "name": "Dust Bunny",
+   "author": "Adam Atomic",
+   "url": "https://www.lexaloffle.com/bbs/cposts/du/dust_bunny-0.p8.png",
+   "file": "Dust Bunny.p8.png",
+   "sha256": "65c7b7e63ff08d793286228281d09041dd5bacfa294a63a84b99cabfff5f885f"
+  },
+  {
+   "name": "Skeleton Gelatin",
+   "author": "Adam Atomic",
+   "url": "https://www.lexaloffle.com/bbs/cposts/sk/skeleton_gelatin-2.p8.png",
+   "file": "Skeleton Gelatin.p8.png",
+   "sha256": "b72ffbacf0c58bb6b11fad29ef39e5b7931cd6a1d567a0e7963d8df5be6f76a9"
+  },
+  {
+   "name": "Bubblegum Spin",
+   "author": "Bee_Randon",
+   "url": "https://www.lexaloffle.com/bbs/cposts/bu/bubblegum_spin-4.p8.png",
+   "file": "Bubblegum Spin.p8.png",
+   "sha256": "a99f2bf3f5e5ced86ddeaa72a2623a5b84ecd080ae2964a6c893f98f385a12e7"
+  },
+  {
+   "name": "Baba Is You Demake",
+   "author": "ooooggll",
+   "url": "https://www.lexaloffle.com/bbs/cposts/ba/baba_demake-9.p8.png",
+   "file": "Baba Is You Demake.p8.png",
+   "sha256": "2de8dc988f513e38a98b439371e7902b58cc65ad101d3d2bc55f93e765c3a620"
+  },
+  {
+   "name": "Province",
+   "author": "Perfoon",
+   "url": "https://www.lexaloffle.com/bbs/cposts/pr/province-4.p8.png",
+   "file": "Province.p8.png",
+   "sha256": "7e3abba00823cee42e6719992c39969dcd5789fb5551d6ce40c5884f2af747f5"
+  },
+  {
+   "name": "Libryinth",
+   "author": "Munro",
+   "url": "https://www.lexaloffle.com/bbs/cposts/li/libryinth-10.p8.png",
+   "file": "Libryinth.p8.png",
+   "sha256": "9cb9367008cc33a4b95a27c329a79f10db6c4615a2c04b0fe255d6bcc705481f"
+  },
+  {
+   "name": "Samurise",
+   "author": "Troypicol",
+   "url": "https://www.lexaloffle.com/bbs/cposts/sa/samurise-3.p8.png",
+   "file": "Samurise.p8.png",
+   "sha256": "21fed08720e36217050257cf0d94b9e2f2346f073cd30727efa3541b3e570b9a"
+  },
+  {
+   "name": "Neath",
+   "author": "binaryeye",
+   "url": "https://www.lexaloffle.com/bbs/cposts/bi/binaryeye_neath-1.p8.png",
+   "file": "Neath.p8.png",
+   "sha256": "c8a3ff1c1ce134d59cdc4dcfab2a60feee67f2edbb42c6eaca40d1d1de09bbe2"
+  },
+  {
+   "name": "Air Pico",
+   "author": "Mot",
+   "url": "https://www.lexaloffle.com/bbs/cposts/mo/mot_airpico-1.p8.png",
+   "file": "Air Pico.p8.png",
+   "sha256": "13aa06b5a63faeda6e600b56249d3b459e3d539ea688aad506517a831be3bb99"
+  },
+  {
+   "name": "Combat Chopper",
+   "author": "Mot",
+   "url": "https://www.lexaloffle.com/bbs/cposts/mo/mot_chopper-2.p8.png",
+   "file": "Combat Chopper.p8.png",
+   "sha256": "def2cf7a4859851fff8e9f90e5bcc6835af2c628e573d060214a220acbe2b2a0"
+  },
+  {
+   "name": "NEMO Puzzle Pack II",
+   "author": "mooon",
+   "url": "https://www.lexaloffle.com/bbs/cposts/ne/nemonemo2-1.p8.png",
+   "file": "NEMO Puzzle Pack II.p8.png",
+   "sha256": "7e89fcc64fd4e9a39ad323c4e526a09a07a7312e3c5b3acd9bc5e17b8ae09463"
+  },
+  {
+   "name": "LootSlime",
+   "author": "moleman",
+   "url": "https://www.lexaloffle.com/bbs/cposts/lo/lootslime-1.p8.png",
+   "file": "LootSlime.p8.png",
+   "sha256": "2609e966a24f908a41f6c83aa6ce3a1cec14b8f03d4c755094d05c2de3d1b197"
+  },
+  {
+   "name": "Vacay Volley",
+   "author": "ejreyes",
+   "url": "https://www.lexaloffle.com/bbs/cposts/va/vacayvolley_1_0-1.p8.png",
+   "file": "Vacay Volley.p8.png",
+   "sha256": "73cf5ead0099b9cf624c27d3a650f85c61c6111744ec85aca094e94f96bbed6b"
+  },
+  {
+   "name": "Zip Zapper",
+   "author": "ejreyes",
+   "url": "https://www.lexaloffle.com/bbs/cposts/zi/zipzapper-0.p8.png",
+   "file": "Zip Zapper.p8.png",
+   "sha256": "083508faf842d71b9836ae0a4f8676baf8ba851430e13aeadaf9724347b48570"
+  },
+  {
+   "name": "Loop",
+   "author": "kreyk29",
+   "url": "https://www.lexaloffle.com/bbs/cposts/lo/loop-4.p8.png",
+   "file": "Loop.p8.png",
+   "sha256": "39d22720245039c0d55bc8248c31edf3802a68d241969b58979d8c36d44c262e"
+  },
+  {
+   "name": "Star Patrol",
+   "author": "tufif",
+   "url": "https://www.lexaloffle.com/bbs/cposts/st/starpatrol-4.p8.png",
+   "file": "Star Patrol.p8.png",
+   "sha256": "e6e00c77dba294d4205fe82710a2b07cfa94ef1cb8235c07348e38e54c4d53ec"
+  },
+  {
+   "name": "Clockwise Knight",
+   "author": "benjamin_soule",
+   "url": "https://www.lexaloffle.com/bbs/cposts/cl/clockwise_knight-4.p8.png",
+   "file": "Clockwise Knight.p8.png",
+   "sha256": "088d32128e6e1b240ed7230dc5a8540dec87123c48bd3238bc44a77d9ea00a67"
+  },
+  {
+   "name": "Walker",
+   "author": "buzzard1337",
+   "url": "https://www.lexaloffle.com/bbs/cposts/wa/walkeramiga-2.p8.png",
+   "file": "Walker.p8.png",
+   "sha256": "79fc25f3f33fcab84fbe66b32438374276658e2960f1d5f48b619a280d47e32f"
+  },
+  {
+   "name": "Pico Backrooms",
+   "author": "electricgryphon",
+   "url": "https://www.lexaloffle.com/bbs/cposts/pi/pico_backrooms-1.p8.png",
+   "file": "Pico Backrooms.p8.png",
+   "sha256": "09ab214b844d5716f90b869816dcd2de1ec6f949b8d47124188815d4a49ac388"
+  },
+  {
+   "name": "Up and Away",
+   "author": "rmcco",
+   "url": "https://www.lexaloffle.com/bbs/cposts/up/up_and_away-1.p8.png",
+   "file": "Up and Away.p8.png",
+   "sha256": "6f64b0fe17f0b9c095c0744d073100e4611b3692be10b48a6aa0231971b5f950"
+  },
+  {
+   "name": "Pico Valley",
+   "author": "taxicomics",
+   "url": "https://www.lexaloffle.com/bbs/cposts/pi/picovalley-2.p8.png",
+   "file": "Pico Valley.p8.png",
+   "sha256": "44bf62a13290bdc480e5883435f60ab2cb6f5d3a797b140ca4480ecb00f570cf"
+  },
+  {
+   "name": "Peak Of Empires",
+   "author": "taxicomics",
+   "url": "https://www.lexaloffle.com/bbs/cposts/pe/peakofempires-6.p8.png",
+   "file": "Peak Of Empires.p8.png",
+   "sha256": "7d809b495615253ce8899004cf3147b5784b59c6af473657fb8804a1e3e955fa"
+  },
+  {
+   "name": "Ruby Eyes",
+   "author": "paperskull",
+   "url": "https://www.lexaloffle.com/bbs/cposts/ru/rubyeyes-6.p8.png",
+   "file": "Ruby Eyes.p8.png",
+   "sha256": "7312afeac1fd3907960947610506e4b38441c6183b4a1025453cece5fd914a93"
+  },
+  {
+   "name": "Death Of Kairos",
+   "author": "voidgazerBon",
+   "url": "https://www.lexaloffle.com/bbs/cposts/de/death_of_kairos-0.p8.png",
+   "file": "Death Of Kairos.p8.png",
+   "sha256": "2780544d4ecaaa5e4cf18eb9ebe70a295346f3541bc1c529f3d10e952820791a"
+  },
+  {
+   "name": "Berzerk",
+   "author": "pahammond",
+   "url": "https://www.lexaloffle.com/bbs/cposts/be/berzerk-1.p8.png",
+   "file": "Berzerk.p8.png",
+   "sha256": "1c6aa550ebb809dcfdb9a2932a4056dc9a05cba4d8d3e77f5fd138c30fe38026"
+  },
+  {
+   "name": "Ghost Wave",
+   "author": "Conor",
+   "url": "https://www.lexaloffle.com/bbs/cposts/gh/ghostwave-0.p8.png",
+   "file": "Ghost Wave.p8.png",
+   "sha256": "c89bfa9b0616423b6e19325159dff21ac598696269e7593e10cf33477f506ed4"
+  },
+  {
+   "name": "Petal to the Metal",
+   "author": "etluconk",
+   "url": "https://www.lexaloffle.com/bbs/cposts/pe/petal_to_the_metal-0.p8.png",
+   "file": "Petal to the Metal.p8.png",
+   "sha256": "fa3c5a56bf8721905d33d8cb89d041f96e4a09c97c4c02bf83fb0872b3c61dd1"
+  },
+  {
+   "name": "Slimeclimb",
+   "author": "uppercasserole",
+   "url": "https://www.lexaloffle.com/bbs/cposts/up/uppercasserole_slimeclimb-2.p8.png",
+   "file": "Slimeclimb.p8.png",
+   "sha256": "22279ed11259bc05ba30ca9a96eaf33ba9e21d8bbdc60e5b39f10eb1dc34400d"
+  },
+  {
+   "name": "Forlorn Shores",
+   "author": "Jusiv",
+   "url": "https://www.lexaloffle.com/bbs/cposts/fo/forlornshores_jusiv_v01-9.p8.png",
+   "file": "Forlorn Shores.p8.png",
+   "sha256": "794e1036751be4ac905efaa66885b010d4a88570cdbdf016e4df3068b2acbbd6"
+  }
+ ]
+}
