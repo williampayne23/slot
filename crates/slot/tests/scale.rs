@@ -4,7 +4,7 @@ use common::{tmp_root_with_carts, tmp_root_with_gb_carts, tmp_root_with_gbc_cart
 use slot::app::{App, Phase};
 use slot::video_mode::VideoMode;
 use slot_gfx::{GameLayout, TexId, WHOLE_TEXTURE};
-use slot_store::{write_slot_state, Platform, SlotState};
+use slot_store::{write_slot_state, Platform, Shader, SlotState};
 use tempfile::TempDir;
 
 const GB_CROP: [f32; 4] = [40.0 / 240.0, 8.0 / 160.0, 160.0 / 240.0, 144.0 / 160.0];
@@ -121,10 +121,27 @@ fn a_saved_integer_on_3_by_2_draws_exactly_as_default() {
 }
 
 #[test]
-fn a_pico8_cart_has_no_shader_or_colour_correction_value() {
-    use slot_ui::QuickRow;
+fn a_pico8_cart_draws_with_its_own_shader() {
+    let state = SlotState {
+        shader_pico8: Shader::Dot,
+        shader_gba: Shader::Lcd3x,
+        ..SlotState::default()
+    };
+    let (_d, a) = playing(Platform::Pico8, (720, 480), state);
+    assert_eq!(a.screen_shader(), Shader::Dot);
+    assert_eq!(
+        a.quick_value(slot_ui::QuickRow::Shader),
+        Some(slot_ui::QuickValue::Dot)
+    );
+}
+
+#[test]
+fn a_pico8_cart_has_a_shader_but_no_colour_correction() {
+    use slot_ui::{QuickRow, QuickValue};
     let (_d, a) = playing(Platform::Pico8, (720, 480), SlotState::default());
-    assert_eq!(a.quick_value(QuickRow::Shader), None);
+    assert_eq!(a.quick_value(QuickRow::Shader), Some(QuickValue::Off));
+    assert!(!a.in_game_hidden().contains(&QuickRow::Shader));
+    assert!(a.in_game_hidden().contains(&QuickRow::ColourCorrection));
     assert_eq!(a.quick_value(QuickRow::ColourCorrection), None);
     assert!(a.quick_value(QuickRow::PlayBrightness).is_some());
 }

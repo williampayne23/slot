@@ -56,7 +56,7 @@ fn every_option_is_one_the_core_has(core: &LibretroCore, what: &str) {
 fn every_option_slot_sets_is_one_the_core_declares() {
     let _g = common::core_lock();
     let mut ran = 0;
-    for which in Core::ALL {
+    for which in Core::ALL.into_iter().filter(|c| *c != Core::Fake08) {
         let path = dylib_for(which);
         if !path.exists() {
             eprintln!("no {} dylib on this host, skipping", which.as_str());
@@ -354,7 +354,7 @@ fn mgba_answers_the_game_boy_player_logo_except_for_gba_video() {
 #[test]
 fn the_blending_off_slot_sets_is_one_the_core_declares() {
     let _g = common::core_lock();
-    for which in Core::ALL {
+    for which in Core::ALL.into_iter().filter(|c| *c != Core::Fake08) {
         let path = dylib_for(which);
         if !path.exists() {
             eprintln!("no {} dylib on this host, skipping", which.as_str());

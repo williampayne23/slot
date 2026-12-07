@@ -578,3 +578,22 @@ fn a_fresh_card_saves_its_state() {
     slot_store::write_slot_state(d.path(), &slot_store::SlotState::default()).unwrap();
     assert!(d.path().join("Config/slot.state").is_file());
 }
+
+#[test]
+fn the_pico8_shader_survives_a_restart_and_refuses_shaders_it_cannot_use() {
+    let d = tmp_root();
+    let state = SlotState {
+        shader_pico8: Shader::Grid,
+        ..SlotState::default()
+    };
+    write_slot_state(d.path(), &state).unwrap();
+    assert_eq!(read_slot_state(d.path()).shader_pico8, Shader::Grid);
+    let path = d.path().join("Config/slot.state");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(
+        &path,
+        text.replace("shader_pico8=grid", "shader_pico8=lcd3x"),
+    )
+    .unwrap();
+    assert_eq!(read_slot_state(d.path()).shader_pico8, Shader::Off);
+}

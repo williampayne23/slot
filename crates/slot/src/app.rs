@@ -69,7 +69,8 @@ fn hide_empty_pages(mut hidden: Vec<QuickRow>) -> Vec<QuickRow> {
     }
 }
 
-pub const ANDROID_HIDDEN: [QuickRow; 6] = [
+pub const ANDROID_HIDDEN: [QuickRow; 7] = [
+    QuickRow::EraseData,
     QuickRow::Wifi,
     QuickRow::DateTime,
     QuickRow::Nickname,
@@ -1518,7 +1519,7 @@ impl App {
         let hidden = matches!(
             (app.state.shelf_mode, app.shelves[app.shelf_at].0),
             (ShelfMode::Collections, Rack::Of(_))
-        );
+        ) && !app.shows_systems();
         if hidden {
             if let Some(to) = (0..app.shelves.len()).find_map(|at| app.row_target(at)) {
                 app.shelf_at = to;
@@ -1820,7 +1821,13 @@ impl App {
             self.edit,
             Some(crate::editing::Edit::Selecting { .. })
                 | Some(crate::editing::Edit::Choosing { multi: true, .. })
-        )
+        ) || !self.has_stack_carts()
+    }
+
+    fn has_stack_carts(&self) -> bool {
+        self.shelves.iter().any(|(rack, shelf)| {
+            matches!(rack, Rack::Favorites | Rack::Collection(_)) && !shelf.carts.is_empty()
+        })
     }
 
     fn rack_key(&self, rack: Rack) -> String {
@@ -1895,7 +1902,7 @@ impl App {
         self.state.shelf_mode = mode;
         let here = self.shelf_at;
         let stays = match (mode, self.shelves[here].0) {
-            (ShelfMode::Collections, Rack::Of(_)) => false,
+            (ShelfMode::Collections, Rack::Of(_)) if !self.shows_systems() => false,
             _ => !self.shelves[here].1.carts.is_empty(),
         };
         if !stays {
@@ -2599,7 +2606,7 @@ impl App {
         let hidden = matches!(
             (self.state.shelf_mode, self.shelves[self.shelf_at].0),
             (ShelfMode::Collections, Rack::Of(_))
-        );
+        ) && !self.shows_systems();
         if hidden {
             let to = (0..self.shelves.len()).find_map(|at| self.row_target(at));
             if let Some(to) = to {
@@ -2823,7 +2830,7 @@ impl App {
             hidden.push(QuickRow::Shader);
         }
         if self.playing_platform() == Platform::Pico8 {
-            hidden.extend([QuickRow::Shader, QuickRow::ColourCorrection]);
+            hidden.push(QuickRow::ColourCorrection);
         }
         if !self.palette_live {
             hidden.push(QuickRow::Palette);
@@ -2963,6 +2970,9 @@ impl App {
             QuickRow::StSchoolDays => Some(QuickValue::allowance(self.screen_time.weekday)),
             QuickRow::StWeekends => Some(QuickValue::allowance(self.screen_time.weekend)),
             QuickRow::StMore => Some(QuickValue::MORE[self.more_pick % QuickValue::MORE.len()]),
+            QuickRow::Shader if self.playing_platform() == Platform::Pico8 => {
+                Some(shader_value(self.state.shader_pico8))
+            }
             QuickRow::Shader | QuickRow::ColourCorrection | QuickRow::PlayBrightness => {
                 match self.playing_row(row) {
                     same if same == row => None,
@@ -4612,7 +4622,7 @@ impl App {
             Platform::Nds => Shader::Off,
             Platform::Gb => self.state.shader_gb,
             Platform::Gbc => self.state.shader_gbc,
-            Platform::Pico8 => Shader::Off,
+            Platform::Pico8 => self.state.shader_pico8,
         }
     }
 
@@ -6364,6 +6374,14 @@ impl App {
         if row == QuickRow::Overlay {
             self.cycle_overlay(self.playing_platform(), right);
             self.persist();
+            return;
+        }
+        if row == QuickRow::Shader && self.playing_platform() == Platform::Pico8 {
+            let to = self.state.shader_pico8.step(&Shader::PICO8, right);
+            if to != self.state.shader_pico8 {
+                self.state.shader_pico8 = to;
+                self.persist();
+            }
             return;
         }
         let row = self.playing_row(row);

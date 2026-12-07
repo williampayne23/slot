@@ -306,6 +306,26 @@ fn collections_mode_hides_an_empty_favorites() {
 }
 
 #[test]
+fn collections_mode_with_nothing_collected_still_shows_the_systems() {
+    let d = bare_card();
+    let mut a = boot_with(d.path(), collections_mode(SlotState::default()));
+    assert!(a.shelf_platform_name().is_some());
+    let seen = row(&mut a);
+    assert!(seen.iter().any(|n| n == "Game Boy Advance"), "{seen:?}");
+    assert!(seen.iter().any(|n| n == "Game Boy"), "{seen:?}");
+}
+
+#[test]
+fn switching_to_collections_mode_with_nothing_collected_stays_put() {
+    let d = bare_card();
+    let mut a = boot_with(d.path(), SlotState::default());
+    go_to(&mut a, "Game Boy");
+    flip_shelf_mode(&mut a);
+    assert_eq!(read_slot_state(d.path()).shelf_mode, ShelfMode::Collections);
+    assert_eq!(a.shelf_platform_name(), Some("Game Boy"));
+}
+
+#[test]
 fn changing_shelf_mode_keeps_the_shelf_when_it_still_exists() {
     let d = card();
     let mut a = boot_with(d.path(), one_favorite());

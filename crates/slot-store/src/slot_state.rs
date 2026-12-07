@@ -307,6 +307,7 @@ pub struct SlotState {
     pub shader_gba: Shader,
     pub shader_gb: Shader,
     pub shader_gbc: Shader,
+    pub shader_pico8: Shader,
     pub gb_palettes: bool,
     pub gb_palette: GbPalette,
     pub appearance: Appearance,
@@ -403,6 +404,7 @@ impl Shader {
         Shader::Shimmerless,
     ];
     pub const GBA_3_2: [Shader; 4] = [Shader::Off, Shader::Lcd3x, Shader::Grid, Shader::Dot];
+    pub const PICO8: [Shader; 3] = [Shader::Off, Shader::Grid, Shader::Dot];
     pub const GB: [Shader; 5] = [
         Shader::Off,
         Shader::Lcd3x,
@@ -468,6 +470,7 @@ impl Default for SlotState {
             shader_gba: Shader::Grid,
             shader_gb: Shader::Simpletex,
             shader_gbc: Shader::Simpletex,
+            shader_pico8: Shader::Off,
             gb_palettes: false,
             gb_palette: GbPalette::DEFAULT,
             appearance: Appearance::Dark,
@@ -574,6 +577,7 @@ pub fn write_slot_state(root: &Path, s: &SlotState) -> std::io::Result<()> {
         s.colour_correction_gbc as u8
     ));
     text.push_str(&format!("shader_gbc={}\n", s.shader_gbc.name()));
+    text.push_str(&format!("shader_pico8={}\n", s.shader_pico8.name()));
     text.push_str(&format!("dim={}\n", s.dim));
     text.push_str(&format!("wallpaper_tint={}\n", s.wallpaper_tint.key()));
     text.push_str(&format!("wallpapers_given={}\n", s.wallpapers_given as u8));
@@ -632,6 +636,7 @@ fn parse(text: &str) -> Option<SlotState> {
     let mut shader_gba = None;
     let mut shader_gb = None;
     let mut shader_gbc = None;
+    let mut shader_pico8 = None;
     let mut wallpapers_given = None;
     let mut gb_palettes = None;
     let mut gb_palette = None;
@@ -692,6 +697,9 @@ fn parse(text: &str) -> Option<SlotState> {
             "gba_video" => gba_video = flag(value),
             "shader_gb" => shader_gb = Shader::parse(value).filter(|s| Shader::GB.contains(s)),
             "shader_gbc" => shader_gbc = Shader::parse(value).filter(|s| Shader::GB.contains(s)),
+            "shader_pico8" => {
+                shader_pico8 = Shader::parse(value).filter(|s| Shader::PICO8.contains(s))
+            }
             _ => {}
         }
     }
@@ -724,6 +732,7 @@ fn parse(text: &str) -> Option<SlotState> {
         shader_gba: shader_gba.unwrap_or(fallback.shader_gba),
         shader_gb: shader_gb.unwrap_or(fallback.shader_gb),
         shader_gbc: shader_gbc.or(shader_gb).unwrap_or(fallback.shader_gbc),
+        shader_pico8: shader_pico8.unwrap_or(fallback.shader_pico8),
         gb_palettes: gb_palettes.unwrap_or(fallback.gb_palettes),
         gb_palette: gb_palette.unwrap_or(fallback.gb_palette),
         appearance: appearance.unwrap_or(fallback.appearance),

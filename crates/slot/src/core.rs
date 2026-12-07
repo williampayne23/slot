@@ -270,6 +270,9 @@ pub fn blending_off(which: Core) -> (&'static str, &'static str) {
 }
 
 pub fn apply_blending_off(core: &mut LibretroCore, which: Core) {
+    if which == Core::Fake08 {
+        return;
+    }
     let (key, value) = blending_off(which);
     core.set_option(key, value);
 }
@@ -313,7 +316,7 @@ pub fn apply_core_options(
     colour: bool,
     palette: Option<GbColors>,
 ) {
-    if which != Core::Gambatte {
+    if !matches!(which, Core::Gambatte | Core::Fake08) {
         core.set_option(&format!("{}_frameskip", which.as_str()), "auto");
     }
     if which == Core::Mgba {
