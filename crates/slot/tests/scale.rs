@@ -119,3 +119,12 @@ fn a_saved_integer_on_3_by_2_draws_exactly_as_default() {
     assert_eq!(a.game_layout(), GameLayout::BAND);
     assert_eq!(a.source_rect(), WHOLE_TEXTURE);
 }
+
+#[test]
+fn a_pico8_cart_has_no_shader_or_colour_correction_value() {
+    use slot_ui::QuickRow;
+    let (_d, a) = playing(Platform::Pico8, (720, 480), SlotState::default());
+    assert_eq!(a.quick_value(QuickRow::Shader), None);
+    assert_eq!(a.quick_value(QuickRow::ColourCorrection), None);
+    assert!(a.quick_value(QuickRow::PlayBrightness).is_some());
+}

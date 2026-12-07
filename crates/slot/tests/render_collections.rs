@@ -966,3 +966,36 @@ fn a_guides_chapters_open_as_a_list_over_the_guide() {
     assert_eq!(r.f.app().guide_chapters(), None);
     r.frame("guide-jumped");
 }
+
+#[test]
+fn the_menu_opens_from_the_pico8_shelf() {
+    let cards = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdcard/Games/PICO8");
+    if !cards.is_dir() {
+        return;
+    }
+    let Some(mut r) = Rig::build_on(
+        &[],
+        |s| {
+            s.shelf = Some("pico8".into());
+            s.shelf_cart = Some(slot_store::Recent {
+                platform: slot_store::Platform::Pico8,
+                stem: "Birds With Guns".into(),
+            });
+        },
+        |root| {
+            let dir = root.join("Games/PICO8");
+            std::fs::create_dir_all(&dir).unwrap();
+            for e in std::fs::read_dir(&cards).unwrap().flatten() {
+                std::fs::copy(e.path(), dir.join(e.file_name())).unwrap();
+            }
+        },
+    ) else {
+        return;
+    };
+    r.settle(60);
+    r.frame("pico8-shelf");
+    r.tap(Btn::Right);
+    r.tap(Btn::Menu);
+    r.frame("pico8-menu");
+    assert!(r.f.app().quick_menu().is_some());
+}

@@ -2963,7 +2963,10 @@ impl App {
             QuickRow::StWeekends => Some(QuickValue::allowance(self.screen_time.weekend)),
             QuickRow::StMore => Some(QuickValue::MORE[self.more_pick % QuickValue::MORE.len()]),
             QuickRow::Shader | QuickRow::ColourCorrection | QuickRow::PlayBrightness => {
-                self.quick_value(self.playing_row(row))
+                match self.playing_row(row) {
+                    same if same == row => None,
+                    other => self.quick_value(other),
+                }
             }
             QuickRow::Brightness => Some(QuickValue::level(self.brightness_level())),
             QuickRow::ScreenGeneral => None,
