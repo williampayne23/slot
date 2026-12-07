@@ -139,7 +139,19 @@
    "author": "Munchkin",
    "url": "https://www.lexaloffle.com/bbs/cposts/pi/pico_ball-5.p8.png",
    "file": "PICO-BALL.p8.png",
-   "sha256": "cdc0654b7151129075fe0f7a237f761e266abaf9dad8a93ec23e578d47456616"
+   "sha256": "cdc0654b7151129075fe0f7a237f761e266abaf9dad8a93ec23e578d47456616",
+   "with": [
+    {
+     "file": "pico_ball.p8.png",
+     "url": "https://www.lexaloffle.com/bbs/cposts/pi/pico_ball-5.p8.png",
+     "sha256": "cdc0654b7151129075fe0f7a237f761e266abaf9dad8a93ec23e578d47456616"
+    },
+    {
+     "file": "pico_ball_match.p8.png",
+     "url": "https://www.lexaloffle.com/bbs/cposts/pi/pico_ball_match-4.p8.png",
+     "sha256": "81299ad3b195621b9a373ad61fe48ee216697975559dc577757be9d949fd2338"
+    }
+   ]
   },
   {
    "name": "From Rust To Ash",
