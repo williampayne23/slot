@@ -243,6 +243,7 @@ fn up_and_down_move_the_bar_and_wrap_at_the_ends() {
         QuickRow::Controls,
         QuickRow::Screen,
         QuickRow::Network,
+        QuickRow::Manual,
         QuickRow::About,
         QuickRow::General,
     ]
@@ -368,11 +369,12 @@ fn select_start_on_about_still_restarts() {
 fn tools_sits_between_screen_and_about() {
     let at = |row| QuickRow::MAIN.iter().position(|r| *r == row);
     assert_eq!(at(QuickRow::Network), at(QuickRow::Screen).map(|i| i + 1));
-    assert_eq!(at(QuickRow::About), at(QuickRow::Network).map(|i| i + 1));
+    assert_eq!(at(QuickRow::Manual), at(QuickRow::Network).map(|i| i + 1));
+    assert_eq!(at(QuickRow::About), at(QuickRow::Manual).map(|i| i + 1));
     assert_eq!(QuickRow::Network.label(), "Tools");
     assert_eq!(QuickRow::General.label(), "General");
     assert_eq!(QuickRow::WIFI, [QuickRow::WifiPower, QuickRow::Networks]);
-    assert_eq!(QuickRow::GENERAL.last(), Some(&QuickRow::Nickname));
+    assert_eq!(QuickRow::GENERAL.last(), Some(&QuickRow::ScreenTime));
     let (_d, mut a, _) = on_carousel();
     common::connect(&mut a);
     open_at(&mut a, QuickRow::Network);

@@ -6,6 +6,10 @@ const DS_INSERT: &[u8] = include_bytes!("../../assets/ds_insert.pcm");
 const DS_EJECT: &[u8] = include_bytes!("../../assets/ds_eject.pcm");
 const PRINT_BUZZ: &[u8] = include_bytes!("../../../../assets/server/buzz.pcm");
 const TEAR: &[u8] = include_bytes!("../../../../assets/server/tear.pcm");
+const PAGE_TURN: &[u8] = include_bytes!("../../assets/page_turn.pcm");
+const PAGE_TURN_ALT: &[u8] = include_bytes!("../../assets/page_turn_alt.pcm");
+const BOOK_OPEN: &[u8] = include_bytes!("../../assets/book_open.pcm");
+const BOOK_CLOSE: &[u8] = include_bytes!("../../assets/book_close.pcm");
 const ASSET_HZ: f32 = 48_000.0;
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -18,6 +22,10 @@ pub enum Sfx {
     DsEject,
     PrintBuzz,
     Tear,
+    PageTurn,
+    PageTurnAlt,
+    BookOpen,
+    BookClose,
 }
 
 impl Sfx {
@@ -30,6 +38,7 @@ impl Sfx {
             #[cfg(feature = "nds")]
             Sfx::DsEject => 0.011,
             Sfx::PrintBuzz | Sfx::Tear => 0.0,
+            Sfx::PageTurn | Sfx::PageTurnAlt | Sfx::BookOpen | Sfx::BookClose => 0.0,
         }
     }
 
@@ -43,6 +52,10 @@ impl Sfx {
             Sfx::DsEject => DS_EJECT,
             Sfx::PrintBuzz => PRINT_BUZZ,
             Sfx::Tear => TEAR,
+            Sfx::PageTurn => PAGE_TURN,
+            Sfx::PageTurnAlt => PAGE_TURN_ALT,
+            Sfx::BookOpen => BOOK_OPEN,
+            Sfx::BookClose => BOOK_CLOSE,
         }
     }
 
@@ -53,6 +66,10 @@ impl Sfx {
             Sfx::DsInsert | Sfx::DsEject => 1.0,
             Sfx::PrintBuzz => 0.40,
             Sfx::Tear => 0.45,
+            Sfx::PageTurn => 1.3,
+            Sfx::PageTurnAlt => 0.85,
+            Sfx::BookOpen => 2.0,
+            Sfx::BookClose => 0.42,
         }
     }
 

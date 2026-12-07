@@ -39,12 +39,16 @@ pub enum Toast {
     TintLow,
     TintMedium,
     TintHigh,
+    FiveMinutes,
+    OneMinute,
+    TimesUp,
+    MoreTime,
     Palette(GbColors),
     Duplicate(QuickRow),
 }
 
 impl Toast {
-    const FIXED: [Toast; 31] = [
+    const FIXED: [Toast; 35] = [
         Toast::StateSaved,
         Toast::StateLoaded,
         Toast::GameReset,
@@ -76,6 +80,10 @@ impl Toast {
         Toast::TintLow,
         Toast::TintMedium,
         Toast::TintHigh,
+        Toast::FiveMinutes,
+        Toast::OneMinute,
+        Toast::TimesUp,
+        Toast::MoreTime,
     ];
 
     pub fn all() -> Vec<Toast> {
@@ -169,6 +177,10 @@ impl Toast {
             Toast::CardRepairFailed => "Card repair failed",
             Toast::Forgotten => "Network forgotten",
             Toast::Collection => "Collection",
+            Toast::FiveMinutes => "5 minutes left",
+            Toast::OneMinute => "1 minute left",
+            Toast::TimesUp => "Time's up for today",
+            Toast::MoreTime => "More time today",
             Toast::TintOff => "Wallpaper Tint: Off",
             Toast::TintLow => "Wallpaper Tint: 25%",
             Toast::TintMedium => "Wallpaper Tint: 45%",

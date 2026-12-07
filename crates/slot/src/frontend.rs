@@ -3,6 +3,17 @@ use std::time::{Duration, Instant};
 use slot_gfx::{Compositor, Draw, TexId, OUT_H, OUT_W};
 
 const PAPER: &[u8] = include_bytes!("../assets/paper.png");
+const MANUAL: [&[u8]; crate::app::MANUAL_SPREADS] = [
+    include_bytes!("../assets/manual/1.png"),
+    include_bytes!("../assets/manual/2.png"),
+    include_bytes!("../assets/manual/3.png"),
+    include_bytes!("../assets/manual/4.png"),
+    include_bytes!("../assets/manual/5.png"),
+    include_bytes!("../assets/manual/6.png"),
+    include_bytes!("../assets/manual/7.png"),
+    include_bytes!("../assets/manual/8.png"),
+    include_bytes!("../assets/manual/9.png"),
+];
 use crate::screen::Screen;
 use crate::shot_loader::{ShotLoader, Want};
 use slot_input::{InputSource, Millis};
@@ -137,7 +148,7 @@ struct OverlaySync {
     full_bottom: Option<TexId>,
     shown: Option<ShownOverlay>,
     ds: Option<crate::overlay::DecodedOverlay>,
-    labels: [String; 4],
+    labels: [String; 5],
     faces: [(Option<TexId>, Option<TexId>); 4],
 }
 
@@ -518,6 +529,8 @@ struct Clocks {
     shelf: Option<TexId>,
     picked: Option<slot_ui::ClockPicker>,
     shown: String,
+    time_left: Option<String>,
+    time_left_tex: Option<TexId>,
     battery: String,
     battery_tex: Option<TexId>,
     platform: String,
@@ -787,6 +800,17 @@ impl Frontend {
         let rounded = gb_cart_shadow(GbShell::Rounded);
         let rounded = compositor.create_texture(rounded.w, rounded.h, &rounded.rgba);
         self.session.app_mut().set_gb_cart_shadows(notched, rounded);
+        let pico = gb_cart_shadow(GbShell::Pico);
+        let pico_shadow = compositor.create_texture(pico.w, pico.h, &pico.rgba);
+        let pico = slot_ui::cart_backing(Some(GbShell::Pico));
+        let pico_backing = compositor.create_texture(pico.w, pico.h, &pico.rgba);
+        self.session
+            .app_mut()
+            .set_pico_cart_faces(pico_shadow, pico_backing);
+        let [bin_back, bin_front] = slot_ui::bin_faces();
+        let bin_back = compositor.create_texture(bin_back.w, bin_back.h, &bin_back.rgba);
+        let bin_front = compositor.create_texture(bin_front.w, bin_front.h, &bin_front.rgba);
+        self.session.app_mut().set_bin_faces(bin_back, bin_front);
         let board = slot_ui::cart_backing(None);
         let board = compositor.create_texture(board.w, board.h, &board.rgba);
         self.session.app_mut().set_cart_backing(board);
@@ -1004,6 +1028,8 @@ impl Frontend {
         let reset = faces.reset.into_iter().map(&mut up).collect();
         let delete = faces.delete.into_iter().map(&mut up).collect();
         let delete_shot = faces.delete_shot.into_iter().map(&mut up).collect();
+        let times_up = faces.times_up.into_iter().map(&mut up).collect();
+        let more_time = faces.more_time.into_iter().map(&mut up).collect();
         let labels = faces
             .quick_labels
             .into_iter()
@@ -1064,6 +1090,7 @@ impl Frontend {
             app.set_update_legends(update);
         }
         app.set_reset_faces(reset);
+        app.set_times_up_faces(times_up, more_time);
         app.set_delete_faces(delete);
         app.set_delete_shot_faces(delete_shot);
         app.set_quick_menu_faces(QuickMenuFaces {
@@ -1255,6 +1282,7 @@ impl Frontend {
         sync_box_art(self.session.app_mut(), compositor, &mut self.box_art);
         sync_binding_faces(self.session.app_mut(), compositor);
         sync_about(self.session.app_mut(), compositor, &mut self.about);
+        sync_manual(self.session.app_mut(), compositor);
         sync_update(self.session.app_mut(), compositor, &mut self.update_text);
         sync_fetch_art(self.session.app_mut(), compositor, &mut self.fetch_sync);
         sync_studio(self.session.app_mut(), compositor, &mut self.studio_sync);
@@ -1655,6 +1683,8 @@ struct UiFaces {
     reset: Vec<UndoFace>,
     delete: Vec<UndoFace>,
     delete_shot: Vec<UndoFace>,
+    times_up: Vec<UndoFace>,
+    more_time: Vec<UndoFace>,
     update_legends: [UndoFace; 3],
 }
 
@@ -1756,6 +1786,22 @@ impl UiFaces {
                     keep,
                     delete,
                 ]
+            },
+            times_up: {
+                let [grown_up, ok] = slot_ui::times_up_legends(footer_ink(false));
+                vec![
+                    menu_face("Time's up"),
+                    menu_detail_face("Your game is saved. See you tomorrow."),
+                    grown_up,
+                    ok,
+                ]
+            },
+            more_time: {
+                let [back, give] = slot_ui::prompt_legends(footer_ink(false), "Back", "Give");
+                let mut faces = vec![menu_detail_face("More time today")];
+                faces.extend(QuickValue::MORE.map(|v| menu_face(&format!("<  {}  >", v.text()))));
+                faces.extend([back, give]);
+                faces
             },
             delete_shot: {
                 let [keep, delete] = delete_legends(footer_ink(false));
@@ -2021,6 +2067,7 @@ fn sync_clock(app: &mut App, compositor: &mut Compositor, clocks: &mut Clocks) {
     if clocks.ink != ink {
         clocks.ink = ink;
         clocks.shown.clear();
+        clocks.time_left = None;
         clocks.battery.clear();
     }
     let picked = app.picker().cloned();
@@ -2056,6 +2103,16 @@ fn sync_clock(app: &mut App, compositor: &mut Compositor, clocks: &mut Clocks) {
         let w = face.w;
         let id = upload(compositor, &mut clocks.shelf, face);
         app.set_shelf_clock_face(id, w);
+    }
+    let left = app.time_left_words().unwrap_or_default();
+    if clocks.time_left.as_ref() != Some(&left) {
+        let face = (!left.is_empty()).then(|| slot_ui::time_left_face(&left, clocks.ink));
+        clocks.time_left = Some(left);
+        let shown = face.map(|face| {
+            let w = face.w;
+            (upload(compositor, &mut clocks.time_left_tex, face), w)
+        });
+        app.set_time_left_face(shown);
     }
     let platform_shown = app.slot_text().unwrap_or_default();
     let lost = !platform_shown.is_empty() && app.shelf_platform_missing();
@@ -2667,6 +2724,46 @@ fn sync_update(app: &mut App, compositor: &mut Compositor, state: &mut UpdateTex
         faces.push((upload(compositor, &mut state.detail, detail), dw, dh));
     }
     app.set_update_faces(faces);
+}
+
+fn sync_manual(app: &mut App, compositor: &mut Compositor) {
+    let Some(at) = app.manual().map(|m| m.spread) else {
+        return;
+    };
+    if !app.has_manual_shade() {
+        app.set_manual_shade(compositor.create_texture(1, 1, &[0, 0, 0, 255]));
+    }
+    let near = [Some(at), at.checked_add(1), at.checked_sub(1)];
+    let Some(spread) = near
+        .into_iter()
+        .flatten()
+        .find(|s| *s < MANUAL.len() && app.manual_face(*s).is_none())
+    else {
+        return;
+    };
+    let Some((w, h, rgba)) = manual_page(MANUAL[spread]) else {
+        return;
+    };
+    let tex = compositor.create_texture(w, h, &rgba);
+    app.set_manual_face(spread, tex);
+}
+
+fn manual_page(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
+    dec.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = dec.read_info().ok()?;
+    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let buf = &buf[..info.buffer_size()];
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => buf.to_vec(),
+        png::ColorType::Rgb => buf
+            .chunks_exact(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        _ => return None,
+    };
+    Some((info.width, info.height, rgba))
 }
 
 fn sync_about(app: &mut App, compositor: &mut Compositor, state: &mut AboutFace) {

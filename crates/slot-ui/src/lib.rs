@@ -60,6 +60,7 @@ pub use bitmaps::{
     ds_slot_back, ds_slot_back_light, ds_slot_front, ds_slot_front_light, DS_CART_H, DS_CART_W,
     DS_MOUTH_W,
 };
+pub use bitmaps::{BIN_H, BIN_STANDS, BIN_TOP, BIN_W};
 pub use board::{
     bare_board_face, baseos_cart_face, board_at, board_face, board_from, board_from_shaped,
     board_in, board_x, board_zoom, chip_face, chip_face_text, chip_shadow_face, gb_chip_face,
@@ -71,12 +72,13 @@ pub use board::{
     SOCKET_U, SOCKET_V, SOCKET_W, TURN_PAD,
 };
 pub use cart::{
-    bare_face, cart_backing, cart_box, cart_face, cart_face_with, cart_interior, cart_shadow,
-    clean_label, folder_gb_shell, gb_cart_shadow, gb_shell_of, hand_reveal, is_clear, label_colour,
-    label_panel, label_size, label_tags, label_text, neutral_shell, seated_box, shelf_shape,
-    shows_interior, text_label, writes_by_hand, CartFace, HandReveal, CART_H, CART_W, GBC_LABEL_H,
-    GBC_LABEL_W, GBC_LABEL_X, GBC_LABEL_Y, GB_CART_H, GB_CART_W, GB_LABEL_H, GB_LABEL_W,
-    GB_LABEL_X, GB_LABEL_Y, LABEL_H, LABEL_W, LABEL_WELL, LABEL_X, LABEL_Y,
+    bare_face, bin_faces, cart_backing, cart_box, cart_face, cart_face_with, cart_interior,
+    cart_shadow, clean_label, folder_gb_shell, gb_cart_shadow, gb_shell_of, hand_reveal, is_clear,
+    label_colour, label_panel, label_size, label_tags, label_text, neutral_shell, seated_box,
+    shelf_shape, shows_interior, text_label, writes_by_hand, CartFace, HandReveal, CART_H, CART_W,
+    GBC_LABEL_H, GBC_LABEL_W, GBC_LABEL_X, GBC_LABEL_Y, GB_CART_H, GB_CART_W, GB_LABEL_H,
+    GB_LABEL_W, GB_LABEL_X, GB_LABEL_Y, LABEL_H, LABEL_W, LABEL_WELL, LABEL_X, LABEL_Y,
+    PICO_LABEL_H, PICO_LABEL_W, PICO_LABEL_X, PICO_LABEL_Y,
 };
 #[cfg(feature = "nds")]
 pub use cart::{DS_LABEL_H, DS_LABEL_W, DS_LABEL_X, DS_LABEL_Y};
@@ -87,10 +89,13 @@ pub use clock::{
 };
 pub use draw::{Canvas, Draw, TexId, OUT_H, OUT_W};
 pub use edit_text::{heading_text_face, stack_name_face};
-pub use footer::{draw_corners, draw_footer, draw_wifi_icon, footer_y, Printed, FOOTER_Y};
+pub use footer::{
+    draw_corners, draw_footer, draw_time_left, draw_wifi_icon, footer_y, time_left_face, Printed,
+    FOOTER_Y,
+};
 pub use guide::{
     cell, fitting_zoom, guide_help_face, mono_font, page_box, Guide, GuideGlyphs, GuideView,
-    GUIDE_COLUMNS, GUIDE_HELP_HINT, GUIDE_HELP_TITLE, GUIDE_HINTS, GUIDE_ZOOMS, PAN_COLS,
+    Heading, GUIDE_COLUMNS, GUIDE_HELP_HINT, GUIDE_HELP_TITLE, GUIDE_HINTS, GUIDE_ZOOMS, PAN_COLS,
 };
 pub use hud::{
     badge_at, ff_badge, footer_ink, FfState, Hud, HudKind, LinkBadge, Millis, ALARM_BAND_H,
@@ -128,9 +133,9 @@ pub use quick_menu::{
     picking_legend_faces, print_stop_legend, prompt_legends, quick_description_face,
     quick_label_face, quick_legend_faces, quick_placeholder_face, quick_pointer_face,
     quick_row_top, quick_row_top_at, quick_scroll, quick_value_face, quick_warning_value_face,
-    quick_window, repair_legends, small_prompt_legends, studio_legend, update_legends,
-    visible_rows, MenuGround, QuickMenu, QuickMenuFaces, QuickRow, QuickScroll, QuickValue,
-    StudioGlyph, QUICK_EDGE, QUICK_LABEL_X, QUICK_PITCH, QUICK_VISIBLE,
+    quick_window, repair_legends, small_prompt_legends, studio_legend, times_up_legends,
+    update_legends, visible_rows, MenuGround, QuickMenu, QuickMenuFaces, QuickRow, QuickScroll,
+    QuickValue, StudioGlyph, QUICK_EDGE, QUICK_LABEL_X, QUICK_PITCH, QUICK_VISIBLE,
 };
 pub use rebuild::{headline_face, rebuild_count_face, rebuild_title_face, RebuildScreen};
 pub use receipt::{receipt_blank, receipt_blank_at, receipt_face, receipt_face_at, ReceiptText};

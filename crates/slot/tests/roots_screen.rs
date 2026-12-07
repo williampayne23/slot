@@ -51,28 +51,30 @@ fn shown(a: &App, page: &[QuickRow]) -> Vec<QuickRow> {
 }
 
 #[test]
-fn a_saved_shader_is_ignored() {
+fn each_system_plays_through_the_shader_saved_for_it() {
+    let (_d, a) = playing(Platform::Gba, SlotState::default());
+    assert_eq!(a.screen_effect(), ScreenEffect::Grid);
     let (_d, a) = playing(
         Platform::Gba,
         SlotState {
-            shader_gba: Shader::Dot,
+            shader_gba: Shader::Off,
+            ..SlotState::default()
+        },
+    );
+    assert_eq!(a.screen_effect(), ScreenEffect::None);
+    let (_d, a) = playing(
+        Platform::Gb,
+        SlotState {
+            shader_gb: Shader::Grid,
             ..SlotState::default()
         },
     );
     assert_eq!(a.screen_effect(), ScreenEffect::Grid);
-    let (_d, a) = playing(
-        Platform::Gb,
-        SlotState {
-            shader_gb: Shader::Off,
-            ..SlotState::default()
-        },
-    );
-    assert_eq!(a.screen_effect(), ScreenEffect::Simpletex);
 }
 
 #[cfg(not(feature = "nds"))]
 #[test]
-fn the_main_menu_has_no_screen_row_since_its_settings_are_shortcuts() {
+fn the_main_menu_has_no_screen_row_since_screen_settings_live_in_the_game_menu() {
     let (_d, a) = playing(Platform::Gba, SlotState::default());
     assert_eq!(
         shown(&a, &QuickRow::MAIN),
@@ -80,6 +82,7 @@ fn the_main_menu_has_no_screen_row_since_its_settings_are_shortcuts() {
             QuickRow::General,
             QuickRow::Controls,
             QuickRow::Network,
+            QuickRow::Manual,
             QuickRow::About,
         ]
     );

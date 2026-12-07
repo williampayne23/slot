@@ -47,6 +47,11 @@ pub const GBC_LABEL_Y: u32 = 110;
 pub const GBC_LABEL_W: u32 = 223;
 pub const GBC_LABEL_H: u32 = 199;
 
+pub const PICO_LABEL_X: u32 = bitmaps::PICO_LABEL.0;
+pub const PICO_LABEL_Y: u32 = bitmaps::PICO_LABEL.1;
+pub const PICO_LABEL_W: u32 = bitmaps::PICO_LABEL.2;
+pub const PICO_LABEL_H: u32 = bitmaps::PICO_LABEL.3;
+
 const PAD: u32 = 10;
 const MAX_LINES: usize = 3;
 const MIN_PX: f32 = 10.0;
@@ -95,6 +100,7 @@ pub fn folder_gb_shell(cart: &Cart) -> Option<GbShell> {
             _ if cart.platform == Platform::Gbc => GbShell::Rounded,
             _ => GbShell::Notched,
         }),
+        Platform::Pico8 => Some(GbShell::Pico),
     }
 }
 
@@ -112,6 +118,7 @@ pub fn shelf_shape(cart: &Cart) -> (Option<GbShell>, bool) {
     let outline = cart.shell.map(|c| c.outline);
     let shape = match (cart.platform, outline) {
         (Platform::Gba | Platform::Gbav, _) => None,
+        (Platform::Pico8, _) => Some(GbShell::Pico),
         #[cfg(feature = "nds")]
         (Platform::Nds, _) => None,
         (_, Some(Outline::Notched)) => Some(GbShell::Notched),
@@ -138,6 +145,7 @@ pub fn gb_shell_of(cart: &Cart) -> Option<GbShell> {
                 Class::Original | Class::DualMode => GbShell::Notched,
             },
         }),
+        Platform::Pico8 => Some(GbShell::Pico),
     }
 }
 
@@ -182,15 +190,18 @@ fn spec(shape: Shape) -> Spec {
             label: match shell {
                 GbShell::Notched => (GB_LABEL_X, GB_LABEL_Y, GB_LABEL_W, GB_LABEL_H),
                 GbShell::Rounded => (GBC_LABEL_X, GBC_LABEL_Y, GBC_LABEL_W, GBC_LABEL_H),
+                GbShell::Pico => bitmaps::PICO_LABEL,
             },
             mask: gb_cart_mask(shell),
             mould: match shell {
                 GbShell::Notched => Mould::Notched,
                 GbShell::Rounded => Mould::Rounded,
+                GbShell::Pico => Mould::Pico,
             },
             paint: match shell {
                 GbShell::Notched => bitmaps::gb_cart(),
                 GbShell::Rounded => bitmaps::gbc_cart(),
+                GbShell::Pico => bitmaps::pico_cart(),
             },
         },
         #[cfg(feature = "nds")]
@@ -217,7 +228,7 @@ pub fn seated_box(platform: Platform) -> (u32, u32) {
             (SEATED_H * bitmaps::DS_CART_W + bitmaps::DS_CART_H / 2) / bitmaps::DS_CART_H,
             SEATED_H,
         ),
-        Platform::Gb | Platform::Gbc => (SEATED_W, GB_SEATED_H),
+        Platform::Gb | Platform::Gbc | Platform::Pico8 => (SEATED_W, GB_SEATED_H),
     }
 }
 
@@ -226,13 +237,22 @@ pub fn cart_box(platform: Platform) -> (u32, u32) {
         Platform::Gba | Platform::Gbav => Shape::Gba,
         #[cfg(feature = "nds")]
         Platform::Nds => Shape::Ds,
-        Platform::Gb | Platform::Gbc => Shape::Gb(GbShell::Notched),
+        Platform::Gb | Platform::Gbc | Platform::Pico8 => Shape::Gb(GbShell::Notched),
     });
     (s.w, s.h)
 }
 
 pub fn cart_shadow() -> CartFace {
     shadow(CART_W, CART_H, cart_mask())
+}
+
+/// The bin a deleted game drops into, as its back and front layers.
+pub fn bin_faces() -> [CartFace; 2] {
+    bitmaps::bin().map(|rgba| CartFace {
+        rgba,
+        w: bitmaps::BIN_W,
+        h: bitmaps::BIN_H,
+    })
 }
 
 pub fn gb_cart_shadow(shell: GbShell) -> CartFace {
@@ -274,6 +294,7 @@ pub fn cart_interior(cart: &Cart) -> CartFace {
             let src = match shell {
                 GbShell::Notched => bitmaps::gb_interior(),
                 GbShell::Rounded => bitmaps::gbc_interior(),
+                GbShell::Pico => bitmaps::gb_interior(),
             };
             (src, s.w, s.h, Some(s.mask))
         }
@@ -360,6 +381,7 @@ fn handwritten(s: &Spec, cart: &Cart) -> Option<CartFace> {
     }
     let (mut face, written) = hand_parts(s, cart)?;
     paste_ink(s, &mut face, written.colour, &written.ink);
+    pico_title(s, &mut face, cart);
     clip_to_silhouette(s, &mut face);
     Some(face)
 }
@@ -387,6 +409,7 @@ pub fn hand_reveal(cart: &Cart, frames: u32) -> Option<HandReveal> {
         return None;
     }
     let (mut blank, written) = hand_parts(&s, cart)?;
+    pico_title(&s, &mut blank, cart);
     clip_to_silhouette(&s, &mut blank);
     let frames = crate::hand::reveal(&written, frames)
         .into_iter()
@@ -419,8 +442,35 @@ pub fn cart_face_with(cart: &Cart, art: Option<Vec<u8>>) -> CartFace {
         }
     };
     paste_label(&s, &mut face, &label);
+    pico_title(&s, &mut face, cart);
     clip_to_silhouette(&s, &mut face);
     face
+}
+
+const PICO_TITLE_INK: [u32; 3] = [0xc2, 0xc3, 0xc7];
+
+/// A PICO-8 cart has its name printed on the dark panel under the label.
+fn pico_title(s: &Spec, face: &mut CartFace, cart: &Cart) {
+    if s.mould != Mould::Pico {
+        return;
+    }
+    bitmaps::pico_well_shadow(&mut face.rgba);
+    let Some(font) = text::label_font() else {
+        return;
+    };
+    let (px, py, pw, ph) = bitmaps::PICO_PANEL;
+    let (w, h) = (pw - 2 * PAD, ph - PAD);
+    let layout = text::fit_box(font, &label_text(cart), w as f32, h as f32, 2, 20.0, 9.0);
+    let cov = text::coverage_left(w, h, &layout, 0.0);
+    for y in 0..h {
+        for x in 0..w {
+            let a = u32::from(cov[(y * w + x) as usize]);
+            let i = (((y + py + PAD / 2) * s.w + x + px + PAD) * 4) as usize;
+            for (px, ink) in face.rgba[i..i + 3].iter_mut().zip(PICO_TITLE_INK) {
+                *px = ((ink * a + u32::from(*px) * (255 - a)) / 255) as u8;
+            }
+        }
+    }
 }
 
 fn clip_to_silhouette(s: &Spec, face: &mut CartFace) {
@@ -479,6 +529,7 @@ pub fn neutral_shell(mould: Mould, clear: bool) -> Vec<u8> {
         Mould::Gba => Shape::Gba,
         Mould::Notched => Shape::Gb(GbShell::Notched),
         Mould::Rounded => Shape::Gb(GbShell::Rounded),
+        Mould::Pico => Shape::Gb(GbShell::Pico),
         #[cfg(feature = "nds")]
         Mould::Ds => Shape::Ds,
     };
@@ -544,6 +595,7 @@ fn dress(s: &Spec, rgba: &mut [u8]) {
         Mould::Gba => "GAME BOY ADVANCE",
         Mould::Notched => "GAME BOY",
         Mould::Rounded => "GAME BOY COLOR",
+        Mould::Pico => "PICO-8",
         #[cfg(feature = "nds")]
         Mould::Ds => "NINTENDO DS",
     };

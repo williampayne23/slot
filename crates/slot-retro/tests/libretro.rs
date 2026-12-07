@@ -244,3 +244,38 @@ fn an_empty_state_is_refused_instead_of_crashing_mgba() {
     c.load(&test_rom()).unwrap();
     assert!(c.unserialize(&[]).is_err());
 }
+
+#[test]
+fn a_cheat_holds_memory_at_its_value_until_it_is_taken_away() {
+    let _g = lock();
+    let Some(mut core) = test_core() else {
+        return;
+    };
+    core.load(&test_rom()).unwrap();
+    for _ in 0..5 {
+        core.run_frame(ButtonMask::default());
+    }
+    assert_eq!(core.system_ram().map(|ram| ram[0x10]), Some(0));
+
+    core.set_cheats(&["32000010+00AB".to_string()]);
+    for _ in 0..5 {
+        core.run_frame(ButtonMask::default());
+    }
+    assert_eq!(
+        core.system_ram().map(|ram| ram[0x10]),
+        Some(0xab),
+        "the core did not apply a Code Breaker byte write"
+    );
+
+    core.set_cheats(&[]);
+    core.set_cheats(&["32000011+00CD".to_string()]);
+    for _ in 0..5 {
+        core.run_frame(ButtonMask::default());
+    }
+    let ram = core.system_ram().unwrap();
+    assert_eq!(
+        (ram[0x10], ram[0x11]),
+        (0xab, 0xcd),
+        "what was written stays, by a new cheat only"
+    );
+}

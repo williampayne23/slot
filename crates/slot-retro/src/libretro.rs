@@ -388,6 +388,9 @@ pub struct LibretroCore {
     host: Box<Host>,
     rom: Vec<u8>,
     rom_path: Option<CString>,
+    rom_file: Option<std::path::PathBuf>,
+    /// Cheats have been set since the game was loaded.
+    cheated: bool,
     av: AvInfo,
     loaded: bool,
     state_size: Option<(usize, usize)>,
@@ -432,6 +435,15 @@ impl LibretroCore {
 
     pub fn asked_for_rumble(&self) -> bool {
         self.host.asked_for_rumble
+    }
+
+    /// The loaded game's working memory, as the core exposes it.
+    pub fn system_ram(&self) -> Option<&[u8]> {
+        const RETRO_MEMORY_SYSTEM_RAM: c_uint = 2;
+        match self.loaded {
+            true => self.memory(RETRO_MEMORY_SYSTEM_RAM),
+            false => None,
+        }
     }
 
     pub fn set_option(&mut self, key: &str, value: &str) {
@@ -518,6 +530,8 @@ impl LibretroCore {
             host,
             rom: Vec::new(),
             rom_path: None,
+            rom_file: None,
+            cheated: false,
             av: AvInfo {
                 fps: 0.0,
                 sample_rate: 0.0,
@@ -535,6 +549,31 @@ impl LibretroCore {
         let _a = Active::bind(&mut self.host);
         unsafe { (self.api.unload_game)() };
         self.loaded = false;
+    }
+
+    /// Loads the game afresh and puts its state and save back, so it carries on where it was.
+    ///
+    /// Cheats are only ever set on a game that has had none: mGBA leaves a master code's hook
+    /// patched into the game when its cheats are cleared, and setting the code again then makes
+    /// the hook call itself for ever.
+    fn reload_keeping_state(&mut self) {
+        let Some(rom) = self.rom_file.clone() else {
+            return;
+        };
+        let state = self.serialize().ok();
+        let save = self.save_ram();
+        if let Err(e) = self.load(&rom) {
+            eprintln!("slot-retro: cheats: the game would not load again: {e}");
+            return;
+        }
+        if let Some(save) = save {
+            let _ = self.load_save_ram(&save);
+        }
+        if let Some(state) = state {
+            if let Err(e) = self.unserialize(&state) {
+                eprintln!("slot-retro: cheats: the game's state would not go back: {e}");
+            }
+        }
     }
 
     fn serialize_at(&mut self, size: usize) -> Option<Vec<u8>> {
@@ -584,6 +623,8 @@ impl RetroCore for LibretroCore {
     fn load(&mut self, rom: &Path) -> Result<(), CoreError> {
         self.unload();
         self.state_size = None;
+        self.cheated = false;
+        self.rom_file = Some(rom.to_path_buf());
         self.rom = std::fs::read(rom)?;
         self.rom_path = Some(
             CString::new(rom.as_os_str().as_encoded_bytes())
@@ -606,7 +647,10 @@ impl RetroCore for LibretroCore {
         }
         self.loaded = true;
         let mut av = SystemAvInfo::default();
-        unsafe { (self.api.get_system_av_info)(&mut av) };
+        {
+            let _a = Active::bind(&mut self.host);
+            unsafe { (self.api.get_system_av_info)(&mut av) };
+        }
         self.av = AvInfo {
             fps: av.timing.fps,
             sample_rate: av.timing.sample_rate,
@@ -634,6 +678,24 @@ impl RetroCore for LibretroCore {
         }
         let _a = Active::bind(&mut self.host);
         unsafe { (self.api.reset)() };
+    }
+
+    fn set_cheats(&mut self, codes: &[String]) {
+        if self.cheated {
+            self.reload_keeping_state();
+        }
+        if !self.loaded {
+            return;
+        }
+        let _a = Active::bind(&mut self.host);
+        unsafe { (self.api.cheat_reset)() };
+        for (i, code) in codes.iter().enumerate() {
+            let Ok(code) = CString::new(code.as_str()) else {
+                continue;
+            };
+            unsafe { (self.api.cheat_set)(i as c_uint, true, code.as_ptr()) };
+        }
+        self.cheated = !codes.is_empty();
     }
 
     fn set_frame_skip(&mut self, skip: bool) {

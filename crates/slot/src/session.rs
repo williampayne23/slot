@@ -375,6 +375,11 @@ impl Session {
                 recoloured = true;
             }
         }
+        if let Some(emu) = &self.emu {
+            if let Some(codes) = self.app.take_cheats() {
+                emu.set_cheats(codes);
+            }
+        }
         if let Some(on) = self.app.take_colour_correction() {
             if let Some((key, value)) =
                 crate::core::colour_option(self.app.core(), self.app.playing_platform(), on)
@@ -515,6 +520,8 @@ impl Session {
         self.app.game_menu_open()
             || self.app.in_game_menu().is_some()
             || self.app.repair_prompt()
+            || self.app.times_up()
+            || self.app.cheat_menu().is_some()
             || self.app.shutting_down()
             || self.app.invite_card().is_some()
     }
@@ -621,6 +628,7 @@ impl Session {
         let player = self.app.link_player();
         let chosen = self.app.gb_colors();
         let colour = self.app.colour_correction_for(platform);
+        let store_inbox = self.app.store_inbox();
         let join = std::thread::Builder::new()
             .name("slot-open".into())
             .spawn(move || {
@@ -630,7 +638,13 @@ impl Session {
                 };
                 launch("resume state read");
                 let palette = crate::core::palette_for(chosen, platform, &rom, player);
-                let mut opened = open_core(&root, core, platform, serial, colour, palette, player);
+                let mut opened = match crate::cart_store::is_store_cart(&rom) {
+                    true => Opened {
+                        core: Box::new(crate::cart_store::StoreCore::new(&root, store_inbox)),
+                        named: true,
+                    },
+                    false => open_core(&root, core, platform, serial, colour, palette, player),
+                };
                 crate::core::apply_game_boy_player(&mut *opened.core, core, platform, &rom);
                 launch("core opened");
                 let sav = persist::read_sav(&root, platform, &stem);

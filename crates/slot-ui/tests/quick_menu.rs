@@ -82,7 +82,7 @@ fn the_fast_forward_row_offers_off_a_slow_speed_and_the_four_ceilings() {
 fn the_rows_run_in_the_order_the_user_chose() {
     assert_eq!(
         QuickRow::MAIN.map(QuickRow::label),
-        ["General", "Controls", "Screen", "Tools", "About"]
+        ["General", "Controls", "Screen", "Tools", "Manual", "About"]
     );
     assert_eq!(
         QuickRow::GENERAL.map(QuickRow::label),
@@ -94,7 +94,8 @@ fn the_rows_run_in_the_order_the_user_chose() {
             "Recents",
             "Wi-Fi",
             "Date & Time",
-            "Nickname"
+            "Nickname",
+            "Screen Time"
         ]
     );
     assert_eq!(
@@ -135,6 +136,7 @@ fn the_rows_run_in_the_order_the_user_chose() {
         [
             QuickRow::Screen,
             QuickRow::DateTime,
+            QuickRow::Manual,
             QuickRow::About,
             QuickRow::Resume,
             QuickRow::States,
@@ -168,7 +170,10 @@ fn the_rows_run_in_the_order_the_user_chose() {
             QuickRow::RommServer,
             QuickRow::RommPort,
             QuickRow::RommPair,
-            QuickRow::RommDisconnect
+            QuickRow::RommDisconnect,
+            QuickRow::ScreenTime,
+            QuickRow::StPin,
+            QuickRow::Cheats
         ]
     );
     for page in [
@@ -195,7 +200,7 @@ fn a_hidden_row_is_stepped_over_and_takes_no_place() {
     let hidden = [QuickRow::WallpaperTint, QuickRow::DateTime];
     assert_eq!(QuickRow::Wallpaper.down(&hidden), QuickRow::ShelfMode);
     assert_eq!(QuickRow::ShelfMode.up(&hidden), QuickRow::Wallpaper);
-    assert_eq!(QuickRow::Theme.up(&hidden), QuickRow::Nickname);
+    assert_eq!(QuickRow::Theme.up(&hidden), QuickRow::ScreenTime);
     assert_eq!(QuickRow::ShelfMode.position(&hidden), 2);
     assert_eq!(QuickRow::Wallpaper.down(&[]), QuickRow::WallpaperTint);
     assert_eq!(QuickRow::ShelfMode.position(&[]), 3);
@@ -257,6 +262,18 @@ fn the_values_read_as_the_menu_prints_them() {
             "HTTP",
             "All",
             "Collections",
+            "15 min",
+            "30 min",
+            "45 min",
+            "1 h",
+            "1 h 30",
+            "2 h",
+            "3 h",
+            "No Limit",
+            "+15 min",
+            "+30 min",
+            "+1 h",
+            "No Limit Today",
         ]
     );
     assert_eq!(QuickValue::flag(true), QuickValue::On);
@@ -440,7 +457,7 @@ fn server_sits_first_on_the_tools_page() {
     assert_eq!(QuickRow::Network.child(), Some(QuickRow::Server));
     assert!(!QuickRow::MAIN.contains(&QuickRow::Server));
     assert_eq!(QuickRow::Server.parent(), Some(QuickRow::Network));
-    assert_eq!(QuickRow::MAIN.len(), 5);
+    assert_eq!(QuickRow::MAIN.len(), 6);
     assert_eq!(QuickRow::NETWORK.len(), tools_labels().len());
     assert_eq!(QuickRow::Server.label(), "Gamebit");
     assert!(QuickRow::Server.opens());

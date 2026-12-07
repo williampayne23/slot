@@ -9,6 +9,7 @@ pub const DIRS: &[&str] = &[
     "Games/GBAV",
     "Games/GB",
     "Games/GBC",
+    "Games/PICO8",
     #[cfg(feature = "nds")]
     "Games/NDS",
     "Guides",
@@ -16,11 +17,13 @@ pub const DIRS: &[&str] = &[
     "Guides/GBAV",
     "Guides/GB",
     "Guides/GBC",
+    "Guides/PICO8",
     "Labels",
     "Labels/GBA",
     "Labels/GBAV",
     "Labels/GB",
     "Labels/GBC",
+    "Labels/PICO8",
     #[cfg(feature = "nds")]
     "Labels/NDS",
     "Overlays",
@@ -31,6 +34,7 @@ pub const DIRS: &[&str] = &[
     "Saves/GBAV",
     "Saves/GB",
     "Saves/GBC",
+    "Saves/PICO8",
     #[cfg(feature = "nds")]
     "Saves/NDS",
     "System",
@@ -63,6 +67,7 @@ pub fn ensure(root: &Path) {
     if let Err(e) = slot_store::move_config(root) {
         eprintln!("slot: config: {e}");
     }
+    crate::cart_store::ensure_cart(root);
 }
 
 pub fn move_label_cache(root: &Path) {

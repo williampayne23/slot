@@ -73,6 +73,7 @@ const GB_OVERSEAS_TITLES: &[(&str, Shell)] = &[
     ("POKEMON YEL", shell([0xe9, 0xa8, 0x26], Finish::Solid)),
 ];
 
+const PICO8_SHELL: Shell = shell([0x5f, 0x57, 0x4f], Finish::Solid);
 const CRYSTAL: Shell = shell([0x86, 0xb9, 0xbf], Finish::Glitter);
 const KIRBY: Shell = shell([0xec, 0x94, 0xb4], Finish::Translucent);
 
@@ -85,6 +86,7 @@ pub fn shell_for(cart: &Cart) -> Shell {
         #[cfg(feature = "nds")]
         Platform::Nds => gba_shell_for(""),
         Platform::Gb | Platform::Gbc => gb_shell_for(&cart.rom),
+        Platform::Pico8 => PICO8_SHELL,
     }
 }
 
@@ -101,6 +103,7 @@ pub fn indexed_shell(cart: &Cart) -> Option<Shell> {
         Platform::Nds => None,
         Platform::Gb | Platform::Gbc => slot_store::header_index::peek_gb_header(&cart.rom)
             .map(|h| gb_shell_from(h.as_ref(), &cart.rom)),
+        Platform::Pico8 => Some(PICO8_SHELL),
     }
 }
 

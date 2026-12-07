@@ -200,3 +200,111 @@ fn a_and_b_zoom_and_b_does_not_leave() {
     press(&mut a, Btn::A);
     assert_eq!(a.guide().unwrap().spot().zoom, zoom);
 }
+
+fn with_chapters() -> (tempfile::TempDir, App) {
+    let d = tmp_root_with_carts(&["Emerald", "Fusion"]);
+    let dir = d.path().join("Guides/GBA");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut text = String::from("A guide\n#hashtag, not a heading\n");
+    for part in 1..=4 {
+        text += &format!("# Part {part}\n");
+        for i in 0..60 {
+            text += &format!("line {i}\n");
+        }
+        text += &format!("## Town {part}\n");
+        for i in 0..60 {
+            text += &format!("more {i}\n");
+        }
+    }
+    std::fs::write(dir.join("Emerald.txt"), text).unwrap();
+    let mut a = app_playing_in(d.path(), "Emerald");
+    to_row(&mut a, QuickRow::Guide);
+    press(&mut a, Btn::A);
+    (d, a)
+}
+
+#[test]
+fn markdown_headings_become_the_chapters() {
+    let (_d, a) = with_chapters();
+    let g = a.guide().unwrap();
+    let got: Vec<(usize, u8, &str)> = g
+        .headings()
+        .iter()
+        .take(3)
+        .map(|h| (h.line, h.level, h.title.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [(2, 1, "Part 1"), (63, 2, "Town 1"), (124, 1, "Part 2")]
+    );
+    assert_eq!(g.headings().len(), 8);
+}
+
+#[test]
+fn start_lists_the_chapters_and_a_jumps_to_the_one_picked() {
+    let (_d, mut a) = with_chapters();
+    press(&mut a, Btn::Start);
+    assert_eq!(a.guide_chapters(), Some(0));
+    let list = a.network_screen().expect("no chapter list");
+    assert_eq!(list.lines.len(), 8);
+    assert_eq!(list.lines[0].label, "Part 1");
+    assert_eq!(list.lines[1].label, "- Town 1");
+    assert_eq!(a.network_action(), Some("Open"));
+    press(&mut a, Btn::Down);
+    press(&mut a, Btn::Down);
+    press(&mut a, Btn::A);
+    assert_eq!(a.guide_chapters(), None);
+    assert_eq!(top(&a), 124, "the guide is not at Part 2");
+    press(&mut a, Btn::Start);
+    assert_eq!(
+        a.guide_chapters(),
+        Some(2),
+        "the list forgot where the reader is"
+    );
+    press(&mut a, Btn::B);
+    assert_eq!(a.guide_chapters(), None);
+    assert!(
+        a.guide().is_some(),
+        "backing out of the list closed the guide"
+    );
+    assert_eq!(top(&a), 124);
+}
+
+#[test]
+fn the_triggers_step_a_chapter_at_a_time() {
+    let (_d, mut a) = with_chapters();
+    press(&mut a, Btn::R2);
+    assert_eq!(top(&a), 2);
+    press(&mut a, Btn::R2);
+    assert_eq!(top(&a), 63);
+    press(&mut a, Btn::Down);
+    press(&mut a, Btn::L2);
+    assert_eq!(
+        top(&a),
+        63,
+        "back from inside a chapter goes to its heading"
+    );
+    press(&mut a, Btn::L2);
+    assert_eq!(top(&a), 2);
+}
+
+#[test]
+fn a_guide_with_no_headings_has_no_chapter_list() {
+    let (_d, mut a) = with_guide(200);
+    to_row(&mut a, QuickRow::Guide);
+    press(&mut a, Btn::A);
+    press(&mut a, Btn::Start);
+    assert_eq!(a.guide_chapters(), None);
+    press(&mut a, Btn::R2);
+    assert_eq!(top(&a), 0);
+}
+
+#[test]
+fn chapters_still_land_right_with_wrap_on() {
+    let (_d, mut a) = with_chapters();
+    press(&mut a, Btn::X);
+    press(&mut a, Btn::Start);
+    press(&mut a, Btn::Down);
+    press(&mut a, Btn::A);
+    assert_eq!(top(&a), 63);
+}

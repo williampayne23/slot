@@ -437,11 +437,13 @@ fn exit_game_is_not_offered_with_only_one_cart() {
     let mut a = app_playing_in(d.path(), "Emerald");
     a.apply(Action::SaveState);
     a.apply(Action::QuickMenu);
-    let mut want = vec![QuickRow::Resume, QuickRow::UndoSave, QuickRow::States];
-    if cfg!(feature = "nds") {
-        want.push(QuickRow::Settings);
-    }
-    want.push(QuickRow::Resume);
+    let want = vec![
+        QuickRow::Resume,
+        QuickRow::UndoSave,
+        QuickRow::States,
+        QuickRow::Settings,
+        QuickRow::Resume,
+    ];
     let mut seen = Vec::new();
     for _ in 0..want.len() {
         seen.push(a.in_game_menu().expect("the menu closed"));

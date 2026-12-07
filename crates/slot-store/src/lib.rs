@@ -8,6 +8,7 @@ macro_rules! eprintln {
 mod atomic;
 mod bindings;
 pub mod cart_shell;
+mod cheats;
 mod collections;
 mod config;
 mod core;
@@ -20,6 +21,7 @@ pub mod ini;
 #[cfg(feature = "nds")]
 mod nds_header;
 pub mod overlay;
+pub mod pico8;
 mod platform;
 mod ring;
 mod scan;
@@ -35,6 +37,9 @@ pub use bindings::{
     ShortcutKeys, COLLECTION_ACTIONS, SHELF_ACTIONS,
 };
 pub use cart_shell::{Outline, ShellChoice, ShellFinish, CART_SHELL_FILE, LABELS_SHELL_FILE};
+pub use cheats::{
+    find_cheats, parse_cheats, read_cheats, read_cheats_on, write_cheats_on, Cheat, CHEATS_DIR,
+};
 pub use collections::{
     delete_collection, name_ok, read_collections, write_collection, write_order, Collection,
     COLLECTIONS_DIR, ORDER_FILE,

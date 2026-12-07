@@ -128,8 +128,26 @@ fn wrap_rows(lines: &[String], cols: usize) -> Vec<Row> {
     rows
 }
 
+#[derive(Clone, PartialEq, Debug)]
+pub struct Heading {
+    pub line: usize,
+    pub level: u8,
+    pub title: String,
+}
+
+fn heading(line: usize, text: &str) -> Option<Heading> {
+    let level = text.bytes().take_while(|b| *b == b'#').count();
+    let title = text[level..].strip_prefix(' ')?.trim();
+    ((1..=6).contains(&level) && !title.is_empty()).then(|| Heading {
+        line,
+        level: level as u8,
+        title: title.to_string(),
+    })
+}
+
 pub struct Guide {
     lines: Vec<String>,
+    headings: Vec<Heading>,
     wrap: bool,
     wrapped: Vec<Row>,
     widest: usize,
@@ -152,8 +170,14 @@ impl Guide {
             zoom: fitting_zoom(canvas),
             wrap: false,
         });
+        let headings = lines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| heading(i, l))
+            .collect();
         let mut g = Guide {
             lines,
+            headings,
             wrap: spot.wrap,
             wrapped: Vec::new(),
             widest,
@@ -281,6 +305,39 @@ impl Guide {
         };
         self.line = self.line.min(last_line);
         self.col = self.col.min(last_col);
+    }
+
+    pub fn headings(&self) -> &[Heading] {
+        &self.headings
+    }
+
+    pub fn heading_here(&self) -> Option<usize> {
+        let line = self.anchor().0 as usize;
+        self.headings
+            .partition_point(|h| h.line <= line)
+            .checked_sub(1)
+    }
+
+    pub fn jump_to_heading(&mut self, at: usize, canvas: Canvas) {
+        let Some(line) = self.headings.get(at).map(|h| h.line) else {
+            return;
+        };
+        self.line = match self.wrap {
+            true => self.wrapped.partition_point(|r| (r.line as usize) < line),
+            false => line,
+        };
+        self.clamp(canvas);
+    }
+
+    pub fn skip_heading(&mut self, forward: bool, canvas: Canvas) {
+        let line = self.anchor().0 as usize;
+        let to = match forward {
+            true => self.headings.iter().position(|h| h.line > line),
+            false => self.headings.iter().rposition(|h| h.line < line),
+        };
+        if let Some(to) = to {
+            self.jump_to_heading(to, canvas);
+        }
     }
 
     pub fn scroll(&mut self, by: isize, canvas: Canvas) {
@@ -505,6 +562,7 @@ pub fn guide_help_face() -> UndoFace {
         (button_pair(ButtonLegend::Left, ButtonLegend::Right), "Pan"),
         (button_pair(ButtonLegend::A, ButtonLegend::B), "Zoom"),
         (button_face(ButtonLegend::X), "Wrap"),
+        (button_face(ButtonLegend::Start), "Chapters"),
     ])
 }
 

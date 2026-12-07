@@ -11,6 +11,7 @@ use slot_store::{CarouselAction, GameButton, Shortcut};
 pub enum QuickRow {
     Screen,
     DateTime,
+    Manual,
     About,
     GbaShader,
     GbShader,
@@ -103,12 +104,20 @@ pub enum QuickRow {
     RommPairedServer,
     RommDisconnect,
     Overlay,
+    ScreenTime,
+    StOn,
+    StSchoolDays,
+    StWeekends,
+    StMore,
+    StPin,
+    Cheats,
 }
 
 impl QuickRow {
-    pub const ALL: [QuickRow; 92 + cfg!(feature = "nds") as usize] = [
+    pub const ALL: [QuickRow; 100 + cfg!(feature = "nds") as usize] = [
         QuickRow::Screen,
         QuickRow::DateTime,
+        QuickRow::Manual,
         QuickRow::About,
         QuickRow::GbaShader,
         QuickRow::GbShader,
@@ -201,17 +210,25 @@ impl QuickRow {
         QuickRow::RommPairedServer,
         QuickRow::RommDisconnect,
         QuickRow::Overlay,
+        QuickRow::ScreenTime,
+        QuickRow::StOn,
+        QuickRow::StSchoolDays,
+        QuickRow::StWeekends,
+        QuickRow::StMore,
+        QuickRow::StPin,
+        QuickRow::Cheats,
     ];
 
-    pub const MAIN: [QuickRow; 5] = [
+    pub const MAIN: [QuickRow; 6] = [
         QuickRow::General,
         QuickRow::Controls,
         QuickRow::Screen,
         QuickRow::Network,
+        QuickRow::Manual,
         QuickRow::About,
     ];
 
-    pub const GENERAL: [QuickRow; 8] = [
+    pub const GENERAL: [QuickRow; 9] = [
         QuickRow::Theme,
         QuickRow::Wallpaper,
         QuickRow::WallpaperTint,
@@ -220,6 +237,15 @@ impl QuickRow {
         QuickRow::Wifi,
         QuickRow::DateTime,
         QuickRow::Nickname,
+        QuickRow::ScreenTime,
+    ];
+
+    pub const SCREEN_TIME: [QuickRow; 5] = [
+        QuickRow::StOn,
+        QuickRow::StSchoolDays,
+        QuickRow::StWeekends,
+        QuickRow::StMore,
+        QuickRow::StPin,
     ];
 
     pub const WIFI: [QuickRow; 2] = [QuickRow::WifiPower, QuickRow::Networks];
@@ -328,7 +354,7 @@ impl QuickRow {
         QuickRow::GbPalette,
     ];
 
-    pub const PLAY: [QuickRow; 8 + cfg!(feature = "nds") as usize] = [
+    pub const PLAY: [QuickRow; 10] = [
         QuickRow::Resume,
         QuickRow::UndoSave,
         QuickRow::UndoLoad,
@@ -336,7 +362,7 @@ impl QuickRow {
         QuickRow::States,
         QuickRow::Screenshots,
         QuickRow::Guide,
-        #[cfg(feature = "nds")]
+        QuickRow::Cheats,
         QuickRow::Settings,
         QuickRow::ExitGame,
     ];
@@ -373,7 +399,13 @@ impl QuickRow {
             | QuickRow::ShelfMode
             | QuickRow::Wifi
             | QuickRow::DateTime
-            | QuickRow::Nickname => &QuickRow::GENERAL,
+            | QuickRow::Nickname
+            | QuickRow::ScreenTime => &QuickRow::GENERAL,
+            QuickRow::StOn
+            | QuickRow::StSchoolDays
+            | QuickRow::StWeekends
+            | QuickRow::StMore
+            | QuickRow::StPin => &QuickRow::SCREEN_TIME,
             QuickRow::WifiPower | QuickRow::Networks => &QuickRow::WIFI,
             QuickRow::FetchArt | QuickRow::Romm | QuickRow::Server | QuickRow::CheckUpdates => {
                 &QuickRow::NETWORK
@@ -399,6 +431,7 @@ impl QuickRow {
             | QuickRow::States
             | QuickRow::Screenshots
             | QuickRow::Guide
+            | QuickRow::Cheats
             | QuickRow::Settings
             | QuickRow::ExitGame => &QuickRow::PLAY,
             r if r.game_button().is_some() => &QuickRow::CONTROLS,
@@ -426,6 +459,7 @@ impl QuickRow {
             QuickRow::Theme => Some(QuickRow::General),
             QuickRow::Server => Some(QuickRow::Network),
             QuickRow::RommProtocol => Some(QuickRow::Romm),
+            QuickRow::StOn => Some(QuickRow::ScreenTime),
             QuickRow::WifiPower => Some(QuickRow::Wifi),
             QuickRow::ControlsShelf => Some(QuickRow::Controls),
             QuickRow::ShelfPrev => Some(QuickRow::ControlsShelf),
@@ -454,6 +488,7 @@ impl QuickRow {
             QuickRow::General => Some(QuickRow::GENERAL[0]),
             QuickRow::Network => Some(QuickRow::NETWORK[0]),
             QuickRow::Romm => Some(QuickRow::ROMM[0]),
+            QuickRow::ScreenTime => Some(QuickRow::SCREEN_TIME[0]),
             QuickRow::Wifi => Some(QuickRow::WIFI[0]),
             QuickRow::Controls => Some(QuickRow::CONTROL_PAGES[0]),
             QuickRow::ControlsShelf => Some(QuickRow::SHELF_KEYS[0]),
@@ -488,6 +523,7 @@ impl QuickRow {
             QuickRow::ScreenGeneral => "General",
             QuickRow::Brightness | QuickRow::PlayBrightness => "Brightness",
             QuickRow::DateTime => "Date & Time",
+            QuickRow::Manual => "Manual",
             QuickRow::About => "About",
             QuickRow::GbaShader => "Shader",
             QuickRow::GbShader => "Shader",
@@ -508,7 +544,9 @@ impl QuickRow {
             QuickRow::States => "States",
             QuickRow::Screenshots => "Screenshots",
             QuickRow::Guide => "Guide",
-            QuickRow::Settings => "Settings",
+            QuickRow::Cheats => "Cheats",
+            QuickRow::Settings if cfg!(feature = "nds") => "Settings",
+            QuickRow::Settings => "Screen",
             QuickRow::ExitGame => "Exit Game",
             QuickRow::General => "General",
             QuickRow::FetchArt => "Fetch Missing Art",
@@ -520,6 +558,11 @@ impl QuickRow {
             QuickRow::CheckUpdates => "Check for Updates",
             QuickRow::Server => "Gamebit",
             QuickRow::Nickname => "Nickname",
+            QuickRow::ScreenTime | QuickRow::StOn => "Screen Time",
+            QuickRow::StSchoolDays => "School Days",
+            QuickRow::StWeekends => "Weekends",
+            QuickRow::StMore => "More Time Today",
+            QuickRow::StPin => "Change PIN",
             QuickRow::Romm => "RomM",
             QuickRow::RommProtocol => "Protocol",
             QuickRow::RommServer | QuickRow::RommPairedServer => "Server",
@@ -587,6 +630,7 @@ impl QuickRow {
             self,
             QuickRow::DateTime
                 | QuickRow::FetchArt
+                | QuickRow::Manual
                 | QuickRow::About
                 | QuickRow::Screen
                 | QuickRow::Resume
@@ -596,6 +640,7 @@ impl QuickRow {
                 | QuickRow::States
                 | QuickRow::Screenshots
                 | QuickRow::Guide
+                | QuickRow::Cheats
                 | QuickRow::Settings
                 | QuickRow::ExitGame
                 | QuickRow::General
@@ -619,6 +664,8 @@ impl QuickRow {
                 | QuickRow::RommPort
                 | QuickRow::RommPair
                 | QuickRow::RommDisconnect
+                | QuickRow::ScreenTime
+                | QuickRow::StPin
         )
     }
 
@@ -740,10 +787,22 @@ pub enum QuickValue {
     Http,
     All,
     Collections,
+    Min15,
+    Min30,
+    Min45,
+    Hour1,
+    Hour1_30,
+    Hour2,
+    Hour3,
+    NoLimit,
+    Plus15,
+    Plus30,
+    Plus60,
+    NoLimitToday,
 }
 
 impl QuickValue {
-    pub const ALL: [QuickValue; 46] = [
+    pub const ALL: [QuickValue; 58] = [
         QuickValue::Speed1_5,
         QuickValue::Speed2,
         QuickValue::Speed3,
@@ -790,6 +849,18 @@ impl QuickValue {
         QuickValue::Http,
         QuickValue::All,
         QuickValue::Collections,
+        QuickValue::Min15,
+        QuickValue::Min30,
+        QuickValue::Min45,
+        QuickValue::Hour1,
+        QuickValue::Hour1_30,
+        QuickValue::Hour2,
+        QuickValue::Hour3,
+        QuickValue::NoLimit,
+        QuickValue::Plus15,
+        QuickValue::Plus30,
+        QuickValue::Plus60,
+        QuickValue::NoLimitToday,
     ];
 
     pub const LEVELS: [QuickValue; 16] = [
@@ -863,8 +934,42 @@ impl QuickValue {
             QuickValue::Ghosting => "Ghosting",
             QuickValue::Https => "HTTPS",
             QuickValue::Http => "HTTP",
+            QuickValue::Min15 => "15 min",
+            QuickValue::Min30 => "30 min",
+            QuickValue::Min45 => "45 min",
+            QuickValue::Hour1 => "1 h",
+            QuickValue::Hour1_30 => "1 h 30",
+            QuickValue::Hour2 => "2 h",
+            QuickValue::Hour3 => "3 h",
+            QuickValue::NoLimit => "No Limit",
+            QuickValue::Plus15 => "+15 min",
+            QuickValue::Plus30 => "+30 min",
+            QuickValue::Plus60 => "+1 h",
+            QuickValue::NoLimitToday => "No Limit Today",
         }
     }
+
+    /// A daily allowance of play in minutes, `None` being no limit.
+    pub fn allowance(minutes: Option<u32>) -> QuickValue {
+        match minutes {
+            Some(15) => QuickValue::Min15,
+            Some(30) => QuickValue::Min30,
+            Some(45) => QuickValue::Min45,
+            Some(90) => QuickValue::Hour1_30,
+            Some(120) => QuickValue::Hour2,
+            Some(180) => QuickValue::Hour3,
+            Some(_) => QuickValue::Hour1,
+            None => QuickValue::NoLimit,
+        }
+    }
+
+    /// The extra play a grown-up can hand out today, by its place in the list.
+    pub const MORE: [QuickValue; 4] = [
+        QuickValue::Plus15,
+        QuickValue::Plus30,
+        QuickValue::Plus60,
+        QuickValue::NoLimitToday,
+    ];
 
     pub fn level(n: u8) -> QuickValue {
         QuickValue::LEVELS[usize::from(n).min(QuickValue::LEVELS.len() - 1)]
@@ -1157,6 +1262,14 @@ pub fn clock_legend_faces(ink: [u8; 3]) -> [UndoFace; 6] {
 
 pub fn repair_legends(ink: [u8; 3]) -> [UndoFace; 2] {
     prompt_legends(ink, "Not now", "Repair")
+}
+
+pub fn times_up_legends(ink: [u8; 3]) -> [UndoFace; 2] {
+    let hint = Some(ink);
+    [
+        with_hint(button_face(ButtonLegend::X), "Grown-up", hint, true),
+        with_hint(button_face(ButtonLegend::A), "OK", hint, false),
+    ]
 }
 
 pub fn update_legends(ink: [u8; 3]) -> [UndoFace; 3] {

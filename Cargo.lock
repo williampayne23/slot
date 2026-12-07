@@ -2364,6 +2364,7 @@ name = "slot-store"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "png 0.17.16",
  "tempfile",
  "unicode-normalization",
 ]

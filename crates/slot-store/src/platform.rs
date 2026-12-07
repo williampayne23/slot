@@ -7,20 +7,28 @@ pub enum Platform {
     Gb,
     Gbc,
     Gbav,
+    Pico8,
     #[cfg(feature = "nds")]
     Nds,
 }
 
 impl Platform {
     #[cfg(not(feature = "nds"))]
-    pub const ALL: [Platform; 4] = [Platform::Gba, Platform::Gbav, Platform::Gbc, Platform::Gb];
-    #[cfg(feature = "nds")]
     pub const ALL: [Platform; 5] = [
+        Platform::Gba,
+        Platform::Gbav,
+        Platform::Gbc,
+        Platform::Gb,
+        Platform::Pico8,
+    ];
+    #[cfg(feature = "nds")]
+    pub const ALL: [Platform; 6] = [
         Platform::Nds,
         Platform::Gba,
         Platform::Gbav,
         Platform::Gbc,
         Platform::Gb,
+        Platform::Pico8,
     ];
 
     pub fn name(self) -> &'static str {
@@ -29,6 +37,7 @@ impl Platform {
             Platform::Gb => "Game Boy",
             Platform::Gbc => "Game Boy Color",
             Platform::Gbav => "Game Boy Advance Video",
+            Platform::Pico8 => "PICO-8",
             #[cfg(feature = "nds")]
             Platform::Nds => "Nintendo DS",
         }
@@ -40,6 +49,7 @@ impl Platform {
             Platform::Gb => "GB",
             Platform::Gbc => "GBC",
             Platform::Gbav => "GBAV",
+            Platform::Pico8 => "PICO8",
             #[cfg(feature = "nds")]
             Platform::Nds => "NDS",
         }
@@ -56,6 +66,7 @@ impl Platform {
         match self {
             Platform::Gba | Platform::Gbav => &["gba"],
             Platform::Gb | Platform::Gbc => &["gb", "gbc"],
+            Platform::Pico8 => &["p8", "png"],
             #[cfg(feature = "nds")]
             Platform::Nds => &["nds"],
         }
@@ -65,12 +76,20 @@ impl Platform {
         match self {
             Platform::Gba | Platform::Gbav => (240, 160),
             Platform::Gb | Platform::Gbc => (160, 144),
+            Platform::Pico8 => (128, 128),
             #[cfg(feature = "nds")]
             Platform::Nds => (256, 192),
         }
     }
 
     pub fn accepts(self, path: &Path) -> bool {
+        if self == Platform::Pico8 {
+            return path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(str::to_ascii_lowercase)
+                .is_some_and(|n| n.ends_with(".p8") || n.ends_with(".p8.png"));
+        }
         path.extension()
             .and_then(|e| e.to_str())
             .is_some_and(|ext| {

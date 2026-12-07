@@ -17,6 +17,7 @@ pub mod build_info;
 pub mod cable;
 pub mod card_log;
 pub mod cart_faces;
+pub mod cart_store;
 pub mod core;
 pub mod core_picker;
 #[cfg(all(unix, not(target_os = "android")))]
@@ -64,6 +65,7 @@ pub mod rewind;
 pub mod romm;
 pub mod root;
 pub mod screen;
+pub mod screen_time;
 pub mod server;
 pub mod session;
 pub mod shot_loader;

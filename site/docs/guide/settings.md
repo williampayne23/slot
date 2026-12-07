@@ -14,32 +14,39 @@ All settings save as soon as you change an option.
 | Shelf Mode | All, Collections | All | Collections hides the system shelves and puts your [collections](collections.md) in the row |
 | Recents | Show, Hide | Hide | A shelf of your last 10 games |
 | Game Titles | Show, Hide | Hide | Shows the name of the cart you're on |
-| Kid Mode | Off, One Shelf, Shelves | Off | Locks slot so a kid can only pick a game and play it, see [Kid Mode](#kid-mode) |
-| Kid Shelf | All Games, any shelf | All Games | The one shelf a kid sees.<br>Only shows for One Shelf |
+| Screen Time | opens a page | Off | A daily limit on play, behind a PIN, see [Screen Time](#screen-time) |
 
 Random picks a different wallpaper each boot.
 
 The `Per Shelf` option gives each shelf its own wallpaper, see [Wallpapers](customizing.md#wallpapers).
 
-### Kid Mode
+### Screen Time
 
-Kid Mode lets them have fun retro gaming without the fear of messing up any settings.
+Screen Time gives a kid so much play a day and puts the game away when it runs out.
 
-When kid mode is enabled a teddy bear will appear in the status bar.
+The first time you open it you choose a 4 digit PIN, twice. After that the page asks for the PIN.
 
-- **One Shelf** shows a single shelf. Pick it with Kid Shelf: All Games puts every game on one shelf from A to Z, or
-  choose one of your shelves or collections.
-- **Shelves** keeps the shelves you have now, and L1, R1, L2 and R2 still move between them.
+| Setting | Choices | Default | Does |
+| --- | --- | --- | --- |
+| Screen Time | Off, On | Off | Turns the limit on |
+| School Days | 15 min to 3 h, No Limit | 1 h | Play allowed on Monday to Friday |
+| Weekends | 15 min to 3 h, No Limit | 2 h | Play allowed on Saturday and Sunday |
+| More Time Today | +15 min, +30 min, +1 h, No Limit Today | | <kbd>A</kbd> gives it. Only shows while Screen Time is on |
+| Change PIN | | | Choose a new PIN |
 
-On the shelf, the menu, favoriting, collections, the core picker and Cart Studio are all disabled. 
+Only time in a game counts. The shelf, the menus and a paused game don't.
 
-In a game, a tap of menu saves and goes back to the shelf. L2 and R2 turn the brightness down and up. Rewind, fast forward, save states, screenshots and every shortcut are disabled. Volume, power and the lid work as usual.
+While Screen Time is on:
 
-To disable kid mode, hold <kbd>START + SELECT + L2 + R2</kbd> while turning the device on. Kid Mode
-is off until the next restart, so you can change settings or turn it off for good. Restart without the buttons and it
-locks again.
+- The shelf shows an hourglass and the play left today, next to the clock.
+- A game says when 5 minutes and 1 minute are left.
+- When time runs out the game pauses on a Time's up card. <kbd>A</kbd>, or leaving it for 10 seconds, saves the game
+  and goes back to the shelf. <kbd>X</kbd> asks for the PIN and lets a grown-up give more time, and the game carries on.
+- Games won't start again until tomorrow. The day starts over at midnight.
+- Date & Time asks for the PIN, so the clock can't be moved on to the next day.
 
-A slot device in Kid Mode can still link up with other slot devices, see [Linking with Kid Mode](linking.md#linking-with-kid-mode).
+Forgot the PIN? Put the card in a computer and delete `Config/screentime.conf`. That also means the PIN only keeps
+a kid out of the settings on the device; it isn't a lock on the card.
 
 ## Gameplay
 

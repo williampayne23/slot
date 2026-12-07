@@ -4,7 +4,7 @@ mod common;
 
 use common::{app_playing_in, tmp_root_with_carts};
 use slot::app::{App, Phase};
-use slot_input::Action;
+use slot_input::{Action, Btn};
 use slot_store::{Core, Platform, StateRing};
 use slot_ui::{Draw, QuickRow, TexId};
 use tempfile::TempDir;
@@ -38,24 +38,42 @@ fn frames(a: &mut App, ms: u32) {
     }
 }
 
-#[test]
-fn settings_is_not_in_the_menu() {
-    assert!(!QuickRow::PLAY.contains(&QuickRow::Settings));
+fn press(a: &mut App, btn: Btn) {
+    a.apply(Action::GbaDown(btn));
+    a.apply(Action::GbaUp(btn));
 }
 
 #[test]
-fn an_empty_menu_only_peeks() {
+fn the_game_menu_has_a_screen_page() {
+    assert!(QuickRow::PLAY.contains(&QuickRow::Settings));
+    assert_eq!(QuickRow::Settings.label(), "Screen");
+}
+
+#[test]
+fn a_game_with_nothing_saved_still_opens_its_menu_and_its_shader_can_be_turned_off_there() {
     let (_d, mut a) = playing(0);
+    assert_eq!(a.screen_effect(), slot_gfx::ScreenEffect::Grid);
     a.apply(Action::QuickMenu);
     frames(&mut a, 200);
-    assert!(!a.in_game_has_choices());
-    assert_eq!(a.in_game_menu(), None);
-    assert!(a.peeking());
-    a.apply(Action::QuickMenu);
-    frames(&mut a, 200);
-    assert_eq!(a.in_game_menu(), None, "a second tap opened the menu");
-    frames(&mut a, 1200);
-    assert!(!a.peeking(), "the peek outlived 1500 ms");
+    assert_eq!(a.in_game_menu(), Some(QuickRow::Resume));
+    assert!(!a.peeking());
+    press(&mut a, Btn::Down);
+    assert_eq!(a.in_game_menu(), Some(QuickRow::Settings));
+    press(&mut a, Btn::A);
+    assert_eq!(a.in_game_menu(), Some(QuickRow::Shader));
+    for _ in 0..6 {
+        if a.screen_effect() == slot_gfx::ScreenEffect::None {
+            break;
+        }
+        press(&mut a, Btn::Left);
+    }
+    assert_eq!(a.screen_effect(), slot_gfx::ScreenEffect::None);
+    assert_eq!(
+        a.quick_value(QuickRow::Shader),
+        Some(slot_ui::QuickValue::Off)
+    );
+    press(&mut a, Btn::B);
+    assert_eq!(a.in_game_menu(), Some(QuickRow::Settings));
     assert!(matches!(a.phase(), Phase::Playing { .. }));
 }
 
@@ -70,7 +88,7 @@ fn a_menu_with_states_opens() {
 }
 
 #[test]
-fn the_peek_draws_the_corners() {
+fn the_menu_draws_the_corners() {
     let (_d, mut a) = playing(0);
     assert!(
         !clock_drawn(&a),
@@ -78,7 +96,5 @@ fn the_peek_draws_the_corners() {
     );
     a.apply(Action::QuickMenu);
     frames(&mut a, 200);
-    assert!(clock_drawn(&a), "the peek drew no clock");
-    frames(&mut a, 1600);
-    assert!(!clock_drawn(&a), "the clock stayed after the peek");
+    assert!(clock_drawn(&a), "the menu drew no clock");
 }

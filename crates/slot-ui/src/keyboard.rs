@@ -56,6 +56,8 @@ pub struct Keyboard {
     symbols: bool,
     help: bool,
     aim: Option<f32>,
+    /// When set, what is typed shows as dots and stops at this many characters.
+    secret: Option<usize>,
 }
 
 use Cap::{Char as C, Special as S};
@@ -153,7 +155,25 @@ impl Keyboard {
             symbols: false,
             help: false,
             aim: None,
+            secret: None,
         }
+    }
+
+    /// Hides what is typed behind dots and stops it at `len` characters, for a PIN.
+    pub fn secret(self, len: usize) -> Keyboard {
+        Keyboard {
+            secret: Some(len),
+            ..self
+        }
+    }
+
+    pub fn is_secret(&self) -> bool {
+        self.secret.is_some()
+    }
+
+    pub fn clear(&mut self) {
+        self.text.clear();
+        self.cursor = 0;
     }
 
     pub fn layout(&self) -> Layout {
@@ -246,6 +266,9 @@ impl Keyboard {
     }
 
     fn insert(&mut self, c: char) -> Typed {
+        if self.secret.is_some_and(|len| self.text.len() >= len) {
+            return Typed::Nothing;
+        }
         self.text.insert(self.cursor, c);
         self.cursor += 1;
         Typed::Changed
@@ -520,7 +543,16 @@ fn line_face(line: &str, px: f32, h: u32, ink: [u8; 3]) -> (UndoFace, f32) {
 }
 
 pub fn keyboard_text_face(kb: &Keyboard) -> (UndoFace, Vec<f32>) {
-    let typed = kb.text();
+    let typed = match kb.is_secret() {
+        true => {
+            let dot = match text::label_font() {
+                Some(font) if font.lookup_glyph_index('\u{2022}') != 0 => '\u{2022}',
+                _ => '*',
+            };
+            kb.text().chars().map(|_| dot).collect()
+        }
+        false => kb.text(),
+    };
     let (face, lead) = line_face(&typed, FIELD_PX, FIELD_H, MENU_INK);
     let Some(font) = text::label_font() else {
         return (face, vec![0.0]);

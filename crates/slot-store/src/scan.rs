@@ -94,9 +94,19 @@ fn scan_of(root: &Path, platforms: &[Platform]) -> Result<Vec<Cart>, StoreError>
             let Some(stem) = rom.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
+            let stem = match platform {
+                Platform::Pico8 => stem.strip_suffix(".p8").unwrap_or(stem),
+                _ => stem,
+            };
             let label = labels
                 .get(&format!("{stem}.png").to_lowercase())
-                .map(|name| labels_dir.join(name));
+                .map(|name| labels_dir.join(name))
+                .or_else(|| match platform {
+                    Platform::Pico8 => {
+                        crate::pico8::print_label(&rom, &labels_dir.join(format!("{stem}.png")))
+                    }
+                    _ => None,
+                });
             carts.push(Cart {
                 platform,
                 stem: stem.to_string(),

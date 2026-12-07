@@ -18,6 +18,7 @@ fn the_general_page_holds_the_shelf_and_device_rows() {
             QuickRow::Wifi,
             QuickRow::DateTime,
             QuickRow::Nickname,
+            QuickRow::ScreenTime,
         ]
     );
 }

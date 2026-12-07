@@ -185,6 +185,13 @@ const REMOVE_FLOAT: f32 = 0.42;
 const REMOVE_FLOAT_TOP: f32 = 56.0;
 const REMOVE_BASE: f32 = 398.0;
 const LAST_SCALE: f32 = 0.82;
+const BIN_DROP_MS: Millis = 340;
+const BIN_OUT_MS: Millis = 360;
+/// How much smaller a cart is by the time it is inside the bin, and how far below the bin's top
+/// edge its own top ends up.
+const BIN_SHRINK: f32 = 0.62;
+const BIN_SINK: f32 = 44.0;
+const BIN_TILT: f32 = 0.3;
 const LAST_DROP: f32 = 38.0;
 const PICK_DIM_ALPHA: f32 = 0.4;
 const BUNDLE_MAX: usize = 4;
@@ -501,8 +508,31 @@ pub struct PairFaces {
     pub lines: Vec<(slot_ui::PairSlot, slot_ui::NetFace)>,
 }
 
+/// What typing the right PIN lets a grown-up into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unlocks {
+    Page,
+    Clock,
+    More,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PinStep {
+    Enter(Unlocks),
+    Choose { opens: bool },
+    Again { first: String, opens: bool },
+}
+
+/// The card over a game whose day has run out: first the news, then, behind the PIN, more time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TimesUp {
+    Asking { since: Millis },
+    More,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyboardFor {
+    ScreenPin(PinStep),
     Password { ssid: String, hidden: bool },
     CollectionName,
     NetworkName,
@@ -650,6 +680,27 @@ const UPDATE_HOLD_MS: Millis = 300;
 const UPDATE_SWAP_PAUSE_MS: Millis = 1000;
 const UPDATE_BLINK_MS: Millis = 400;
 
+pub const MANUAL_SPREADS: usize = 9;
+const MANUAL_W: f32 = 720.0;
+const MANUAL_TURN_MS: Millis = 520;
+const MANUAL_STRIPS: usize = 18;
+const MANUAL_BEND: f32 = 1.0;
+const MANUAL_NEAR: f32 = 0.0004;
+const MANUAL_SHADE: f32 = 0.38;
+const MANUAL_DIM: f32 = 0.3;
+const MANUAL_EDGE: f32 = 10.0;
+const MANUAL_PAGE_W: f32 = 350.0;
+const MANUAL_PAGE_H: f32 = 432.0;
+const MANUAL_H: f32 = 480.0;
+const MANUAL_PAN: f32 = 160.0;
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Manual {
+    pub spread: usize,
+    pub zoom: Option<(f32, f32)>,
+    pub turn: Option<(usize, Millis)>,
+}
+
 pub struct App {
     phase: Phase,
     shelves: Vec<(Rack, Shelf)>,
@@ -717,8 +768,29 @@ pub struct App {
     repair_prompt: bool,
     reset_prompt: Option<QuickRow>,
     reset_faces: Vec<(TexId, u32, u32)>,
+    screen_time: crate::screen_time::ScreenTime,
+    screen_time_seen: Millis,
+    screen_time_saved: Millis,
+    screen_time_unsaved: bool,
+    times_up: Option<TimesUp>,
+    cheats: Vec<slot_store::Cheat>,
+    cheats_on: Vec<bool>,
+    cheat_file: Option<PathBuf>,
+    cheat_menu: Option<usize>,
+    manual: Option<Manual>,
+    guide_chapters: Option<usize>,
+    manual_faces: [Option<TexId>; MANUAL_SPREADS],
+    manual_shade: Option<TexId>,
+    cheats_pending: Option<Vec<String>>,
+    more_pick: usize,
+    times_up_faces: Vec<(TexId, u32, u32)>,
+    more_time_faces: Vec<(TexId, u32, u32)>,
     delete_prompt: bool,
     delete_faces: Vec<(TexId, u32, u32)>,
+    /// A game was just deleted from the card: once its cart has floated away the shelves are
+    /// read again, and the cart named here, when there is one, takes its place in front.
+    after_delete: Option<Option<Recent>>,
+    bin_faces: Option<[TexId; 2]>,
     act_at: Millis,
     root: Option<PathBuf>,
     state: SlotState,
@@ -777,7 +849,7 @@ pub struct App {
     seated_platform: Option<Platform>,
     pub romm: crate::romm::RommConf,
     quick_palette_faces: Option<[(TexId, u32, u32); 2]>,
-    quick_overlay_faces: [Option<[(TexId, u32, u32); 2]>; 4],
+    quick_overlay_faces: [Option<[(TexId, u32, u32); 2]>; 5],
     overlay_cache: std::sync::Mutex<Vec<OverlayScan>>,
     overlay_files: std::sync::Mutex<Vec<(Platform, std::time::Instant, Option<PathBuf>)>>,
     game_bezel: Option<TexId>,
@@ -806,6 +878,7 @@ pub struct App {
     slot_letter: Option<char>,
     shelf_named: Option<Millis>,
     shelf_clock: slot_ui::Printed,
+    time_left: slot_ui::Printed,
     hud: Hud,
     screen: f32,
     blank_s: f32,
@@ -849,6 +922,7 @@ pub struct App {
     romm_carts: Option<Vec<Cart>>,
     romm_gifts: Vec<(Platform, String)>,
     gifts: crate::romm::Gifts,
+    store_inbox: crate::cart_store::Inbox,
     unwrap_scene: Option<UnwrapScene>,
     unwrap_tex: Option<UnwrapTextures>,
     romm_note: Option<String>,
@@ -1056,6 +1130,14 @@ enum Leaving {
     LastRemoved {
         game: Recent,
     },
+    /// A deleted game dropping into the bin.
+    Binned {
+        game: Recent,
+    },
+    /// A game that was not deleted after all going back to its place.
+    Unbinned {
+        game: Recent,
+    },
 }
 
 impl App {
@@ -1077,6 +1159,7 @@ impl App {
             romm_carts: None,
             romm_gifts: Vec::new(),
             gifts: crate::romm::Gifts::default(),
+            store_inbox: crate::cart_store::Inbox::default(),
             unwrap_scene: None,
             unwrap_tex: None,
             romm_note: None,
@@ -1245,8 +1328,27 @@ impl App {
             repair_prompt: false,
             reset_prompt: None,
             reset_faces: Vec::new(),
+            screen_time: crate::screen_time::ScreenTime::default(),
+            screen_time_seen: 0,
+            screen_time_saved: 0,
+            screen_time_unsaved: false,
+            times_up: None,
+            cheats: Vec::new(),
+            cheats_on: Vec::new(),
+            cheat_file: None,
+            cheat_menu: None,
+            manual: None,
+            guide_chapters: None,
+            manual_faces: [None; MANUAL_SPREADS],
+            manual_shade: None,
+            cheats_pending: None,
+            more_pick: 0,
+            times_up_faces: Vec::new(),
+            more_time_faces: Vec::new(),
             delete_prompt: false,
             delete_faces: Vec::new(),
+            after_delete: None,
+            bin_faces: None,
             act_at: 0,
             root: None,
             state: SlotState::default(),
@@ -1307,7 +1409,7 @@ impl App {
             seated_platform: None,
             romm: crate::romm::RommConf::default(),
             quick_palette_faces: None,
-            quick_overlay_faces: [None; 4],
+            quick_overlay_faces: [None; 5],
             overlay_cache: std::sync::Mutex::new(Vec::new()),
             overlay_files: std::sync::Mutex::new(Vec::new()),
             game_bezel: None,
@@ -1336,6 +1438,7 @@ impl App {
             slot_letter: None,
             shelf_named: None,
             shelf_clock: slot_ui::Printed::default(),
+            time_left: slot_ui::Printed::default(),
             hud: Hud::new(),
             screen: 0.0,
             blank_s: 0.0,
@@ -1393,6 +1496,7 @@ impl App {
         app.give_wallpapers(root);
         tell_libc_the_zone(app.state.zone);
         app.romm = crate::romm::RommConf::load(root);
+        app.screen_time = crate::screen_time::ScreenTime::load(root);
         app.gifts = crate::romm::Gifts::load(root);
         app.shortcuts = read_shortcuts(root);
         app.controls = read_controls(root);
@@ -2056,7 +2160,13 @@ impl App {
             Some(Edit::MovingGame { .. } | Edit::MovingCollection { .. }) => {
                 self.moving_input(action, now)
             }
-            Some(Edit::Removing { .. }) => match action {
+            Some(Edit::Removing { delete, .. }) => match action {
+                Action::GbaDown(Btn::A) if delete => self.delete_from_card(),
+                Action::GbaDown(Btn::B) if delete => {
+                    if let Some(Edit::Removing { game, .. }) = self.edit.take() {
+                        self.leaving = Some((Leaving::Unbinned { game }, now));
+                    }
+                }
                 Action::GbaDown(Btn::A) => self.remove_from_collection(),
                 Action::GbaDown(Btn::B) => {
                     if let Some(crate::editing::Edit::Removing { game, last, .. }) =
@@ -2281,11 +2391,13 @@ impl App {
             collection,
             last,
             since: now,
+            delete: false,
         });
     }
 
     pub fn removing(&self) -> Option<(&str, bool)> {
         match self.edit.as_ref()? {
+            crate::editing::Edit::Removing { delete: true, .. } => None,
             crate::editing::Edit::Removing {
                 collection, last, ..
             } => Some((self.collections[*collection].name.as_str(), *last)),
@@ -2706,7 +2818,12 @@ impl App {
 
     pub fn in_game_hidden(&self) -> Vec<QuickRow> {
         let mut hidden = Vec::new();
-        hidden.push(QuickRow::Shader);
+        if cfg!(feature = "nds") {
+            hidden.push(QuickRow::Shader);
+        }
+        if self.playing_platform() == Platform::Pico8 {
+            hidden.extend([QuickRow::Shader, QuickRow::ColourCorrection]);
+        }
         if !self.palette_live {
             hidden.push(QuickRow::Palette);
         }
@@ -2733,6 +2850,9 @@ impl App {
         }
         if !self.has_guide || self.link_active() {
             hidden.push(QuickRow::Guide);
+        }
+        if self.cheats.is_empty() || !self.cheats_allowed() {
+            hidden.push(QuickRow::Cheats);
         }
         let offer = match self.undo_available(self.now()) {
             true => self.pending.as_ref().map(|(what, _)| what),
@@ -2837,6 +2957,11 @@ impl App {
 
     pub fn quick_value(&self, row: QuickRow) -> Option<QuickValue> {
         match row {
+            QuickRow::ScreenTime | QuickRow::StPin => None,
+            QuickRow::StOn => Some(QuickValue::flag(self.screen_time.on)),
+            QuickRow::StSchoolDays => Some(QuickValue::allowance(self.screen_time.weekday)),
+            QuickRow::StWeekends => Some(QuickValue::allowance(self.screen_time.weekend)),
+            QuickRow::StMore => Some(QuickValue::MORE[self.more_pick % QuickValue::MORE.len()]),
             QuickRow::Shader | QuickRow::ColourCorrection | QuickRow::PlayBrightness => {
                 self.quick_value(self.playing_row(row))
             }
@@ -2893,6 +3018,7 @@ impl App {
             | QuickRow::Networks
             | QuickRow::CheckUpdates
             | QuickRow::Server
+            | QuickRow::Manual
             | QuickRow::About
             | QuickRow::Screen
             | QuickRow::Wallpaper
@@ -2903,6 +3029,7 @@ impl App {
             | QuickRow::States
             | QuickRow::Screenshots
             | QuickRow::Guide
+            | QuickRow::Cheats
             | QuickRow::Settings
             | QuickRow::ExitGame
             | QuickRow::Palette
@@ -3416,6 +3543,9 @@ impl App {
             WallpaperPick::File(_) | WallpaperPick::Random | WallpaperPick::Shelf
         );
         let mut hidden = Vec::new();
+        if !self.screen_time.on {
+            hidden.push(QuickRow::StMore);
+        }
         if cfg!(feature = "nds") {
             hidden.push(QuickRow::Nickname);
         }
@@ -3501,6 +3631,35 @@ impl App {
         for (_, shelf) in &mut self.shelves {
             shelf.set_gb_shadow(GbShell::Notched, notched);
             shelf.set_gb_shadow(GbShell::Rounded, rounded);
+        }
+    }
+
+    pub fn set_bin_faces(&mut self, back: TexId, front: TexId) {
+        self.bin_faces = Some([back, front]);
+    }
+
+    /// Draws one layer of the delete bin standing on `base`: 0 is its inside and far rim, 1 the
+    /// near side that a cart dropping in passes behind. `squash` above 0 flattens it a little.
+    fn draw_bin(&self, layer: usize, base: f32, alpha: f32, squash: f32, out: &mut Vec<Draw>) {
+        let Some(faces) = self.bin_faces else {
+            return;
+        };
+        let (wide, tall) = (1.0 + squash, 1.0 - squash);
+        let (w, h) = (slot_ui::BIN_W as f32 * wide, slot_ui::BIN_H as f32 * tall);
+        out.push(Draw::Tex {
+            x: self.canvas().w / 2.0 - w / 2.0,
+            y: base - slot_ui::BIN_STANDS as f32 * tall,
+            w,
+            h,
+            tex: faces[layer],
+            alpha,
+        });
+    }
+
+    pub fn set_pico_cart_faces(&mut self, shadow: TexId, backing: TexId) {
+        for (_, shelf) in &mut self.shelves {
+            shelf.set_gb_shadow(GbShell::Pico, shadow);
+            shelf.set_gb_backing(GbShell::Pico, backing);
         }
     }
 
@@ -3611,6 +3770,13 @@ impl App {
             battery: self.battery,
             percent: self.battery_percent,
         }
+    }
+
+    /// The shelf's note of the play left today, or `None` to show nothing.
+    pub fn set_time_left_face(&mut self, face: Option<(TexId, u32)>) {
+        self.time_left = face.map_or_else(slot_ui::Printed::default, |(tex, w)| {
+            slot_ui::Printed::new(tex, w)
+        });
     }
 
     pub fn set_shelf_clock_face(&mut self, face: TexId, w: u32) {
@@ -3906,6 +4072,7 @@ impl App {
         let overlaid = self.game_menu_open()
             || self.in_game_menu().is_some()
             || self.repair_prompt()
+            || self.times_up.is_some()
             || self.shutting_down();
         let shelf = matches!(self.phase, Phase::Shelf)
             && self.core_picker.is_none()
@@ -4141,6 +4308,10 @@ impl App {
             client_id,
             lost_at: None,
         });
+        self.cheat_menu = None;
+        if self.cheats_on.contains(&true) {
+            self.cheats_pending = Some(Vec::new());
+        }
         self.sync_link_badge();
         if self.link_core.is_some() {
             self.joined_link = true;
@@ -4414,10 +4585,12 @@ impl App {
 
     pub fn screen_shader(&self) -> Shader {
         match self.playing_platform() {
-            Platform::Gba | Platform::Gbav => Shader::Grid,
+            Platform::Gba | Platform::Gbav => self.gba_shader(),
             #[cfg(feature = "nds")]
             Platform::Nds => Shader::Off,
-            Platform::Gb | Platform::Gbc => Shader::Simpletex,
+            Platform::Gb => self.state.shader_gb,
+            Platform::Gbc => self.state.shader_gbc,
+            Platform::Pico8 => Shader::Off,
         }
     }
 
@@ -4446,6 +4619,7 @@ impl App {
             Platform::Gba | Platform::Gbav => self.state.colour_correction_gba,
             #[cfg(feature = "nds")]
             Platform::Nds => false,
+            Platform::Pico8 => false,
             Platform::Gb => self.state.colour_correction_gb,
             Platform::Gbc => self.state.colour_correction_gbc,
         }
@@ -5518,6 +5692,18 @@ impl App {
         if self.keyboard.is_some() {
             return self.keyboard_input(action);
         }
+        if let Some(state) = self.times_up {
+            return self.times_up_input(state, action);
+        }
+        if let Some(at) = self.cheat_menu {
+            return self.cheats_input(at, action);
+        }
+        if let Some(manual) = self.manual {
+            return self.manual_input(manual, action);
+        }
+        if let Some(at) = self.guide_chapters {
+            return self.guide_chapters_input(at, action);
+        }
         if self.repair_prompt {
             match action {
                 Action::GbaDown(Btn::A) => self.begin_repair(),
@@ -5615,6 +5801,14 @@ impl App {
                         && self.on_collection().is_some() =>
                 {
                     self.open_moving(now)
+                }
+                Action::ForgetRecentHold
+                    if self.edit.is_none()
+                        && self.core_picker.is_none()
+                        && self.studio.is_none()
+                        && self.shelf_at != RECENTS_AT =>
+                {
+                    self.open_deleting(now)
                 }
                 _ if self.edit.is_some() && self.core_picker.is_none() => {
                     self.edit_input(action, now)
@@ -5847,6 +6041,7 @@ impl App {
             QuickRow::States => self.open_states(),
             QuickRow::Screenshots => self.open_shots(),
             QuickRow::Guide => self.open_guide(),
+            QuickRow::Cheats => self.open_cheats(),
             QuickRow::ExitGame => self.eject(),
             _ => {
                 if let Some(child) = row.child() {
@@ -5956,9 +6151,24 @@ impl App {
             QuickRow::FetchBoxArt if !self.wifi_up() => {
                 self.set_update(Some(UpdateState::Notice(NetNotice::NoNetwork)));
             }
+            QuickRow::DateTime if self.screen_time.on && self.screen_time.has_pin() => {
+                self.open_pin(PinStep::Enter(Unlocks::Clock))
+            }
+            QuickRow::ScreenTime => self.open_pin(match self.screen_time.has_pin() {
+                true => PinStep::Enter(Unlocks::Page),
+                false => PinStep::Choose { opens: true },
+            }),
+            QuickRow::StPin => self.open_pin(PinStep::Choose { opens: false }),
+            QuickRow::StMore => {
+                self.give_more_time();
+            }
+            QuickRow::StOn | QuickRow::StSchoolDays | QuickRow::StWeekends => {
+                self.change_setting(row, true)
+            }
             QuickRow::DateTime => {
                 self.phase = clock_screen(self.utc_secs(), &self.state, self.has_saved(), true);
             }
+            QuickRow::Manual => self.manual = Some(Manual::default()),
             QuickRow::About => self.phase = Phase::About,
             QuickRow::FetchArt => self.open_fetch_missing_art(),
             #[cfg(feature = "nds")]
@@ -6043,6 +6253,7 @@ impl App {
             | QuickRow::States
             | QuickRow::Screenshots
             | QuickRow::Guide
+            | QuickRow::Cheats
             | QuickRow::Settings
             | QuickRow::ExitGame
             | QuickRow::Shader
@@ -6088,7 +6299,26 @@ impl App {
     }
 
     fn change_setting(&mut self, row: QuickRow, right: bool) {
+        use crate::screen_time::{step, More};
         match row {
+            QuickRow::StOn => {
+                self.screen_time.on = !self.screen_time.on;
+                self.screen_time.roll(self.wall_secs());
+                return self.save_screen_time();
+            }
+            QuickRow::StSchoolDays => {
+                self.screen_time.weekday = step(self.screen_time.weekday, right);
+                return self.save_screen_time();
+            }
+            QuickRow::StWeekends => {
+                self.screen_time.weekend = step(self.screen_time.weekend, right);
+                return self.save_screen_time();
+            }
+            QuickRow::StMore => {
+                let picks = More::ALL.len();
+                self.more_pick = (self.more_pick + if right { 1 } else { picks - 1 }) % picks;
+                return;
+            }
             QuickRow::RommProtocol => {
                 self.romm.protocol = match self.romm.protocol {
                     crate::romm::Protocol::Https => crate::romm::Protocol::Http,
@@ -6188,6 +6418,7 @@ impl App {
             | QuickRow::Recents
             | QuickRow::ShelfMode
             | QuickRow::DateTime
+            | QuickRow::Manual
             | QuickRow::About
             | QuickRow::Screen
             | QuickRow::Resume
@@ -6197,6 +6428,7 @@ impl App {
             | QuickRow::States
             | QuickRow::Screenshots
             | QuickRow::Guide
+            | QuickRow::Cheats
             | QuickRow::Settings
             | QuickRow::ExitGame
             | QuickRow::Shader
@@ -6264,6 +6496,12 @@ impl App {
             | QuickRow::RommPairedServer
             | QuickRow::RommDisconnect
             | QuickRow::Nickname
+            | QuickRow::ScreenTime
+            | QuickRow::StOn
+            | QuickRow::StSchoolDays
+            | QuickRow::StWeekends
+            | QuickRow::StMore
+            | QuickRow::StPin
             | QuickRow::Server => return,
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => return,
@@ -6307,6 +6545,7 @@ impl App {
                 Platform::Gba | Platform::Gbav => QuickRow::GbaColourCorrection,
                 #[cfg(feature = "nds")]
                 Platform::Nds => QuickRow::GbaColourCorrection,
+                Platform::Pico8 => return true,
                 Platform::Gb => QuickRow::GbColourCorrection,
                 Platform::Gbc => QuickRow::GbcColourCorrection,
             };
@@ -6571,6 +6810,7 @@ impl App {
                 self.leaving = None;
             }
         }
+        self.settle_delete();
         let ready = self.core_faces_ready();
         if let Some(picker) = &mut self.core_picker {
             if picker.waiting() && (ready || picker.waited(now) >= FACES_WAIT_MS) {
@@ -6845,6 +7085,10 @@ impl App {
     }
 
     fn timers(&mut self) {
+        self.tick_screen_time();
+        if self.cheat_menu.is_some() && !matches!(self.phase, Phase::Playing { .. }) {
+            self.cheat_menu = None;
+        }
         self.step_server();
         self.take_art_events();
         self.take_romm_events();
@@ -7118,6 +7362,7 @@ impl App {
         *core_ready = true;
         let cart = cart.clone();
         self.retire_refused_resume(&cart);
+        self.load_cheats();
     }
 
     fn retire_refused_resume(&mut self, stem: &str) {
@@ -7412,6 +7657,7 @@ impl App {
             footer_ink(self.light()),
             out,
         );
+        slot_ui::draw_time_left(self.canvas(), self.shelf_clock, self.time_left, out);
     }
 
     fn draw_top_idle(&self, out: &mut Vec<Draw>) {
@@ -7425,6 +7671,7 @@ impl App {
             footer_ink(self.light()),
             out,
         );
+        slot_ui::draw_time_left(self.canvas(), self.shelf_clock, self.time_left, out);
     }
 
     fn sync_bottom_backlight(&mut self) {
@@ -7494,6 +7741,7 @@ impl App {
             || self.studio.is_some()
             || self.update.is_some()
             || self.repair_prompt
+            || self.times_up.is_some()
             || self.reset_prompt.is_some()
             || self.forget_prompt
             || self.delete_prompt
@@ -7592,6 +7840,22 @@ impl App {
         }
         if self.update.is_some() {
             return self.draw_update(out);
+        }
+        if let Some(state) = self.times_up {
+            return match (state, self.keyboard.is_some()) {
+                (_, true) => self.draw_networks(out),
+                (TimesUp::Asking { .. }, _) => self.draw_prompt(&self.times_up_faces, out),
+                (TimesUp::More, _) => self.draw_prompt(&self.more_prompt_faces(), out),
+            };
+        }
+        if self.cheat_menu.is_some() {
+            return self.draw_networks(out);
+        }
+        if let Some(manual) = self.manual {
+            return self.draw_manual(manual, out);
+        }
+        if self.guide_chapters.is_some() {
+            return self.draw_networks(out);
         }
         if self.repair_prompt {
             return self.draw_prompt(&self.repair_faces, out);
@@ -7725,6 +7989,7 @@ impl App {
                         footer_ink(self.light()),
                         out,
                     );
+                    slot_ui::draw_time_left(self.canvas(), self.shelf_clock, self.time_left, out);
                     if self.wifi_up() {
                         slot_ui::draw_wifi_icon(self.canvas(), self.gauge(), self.wifi_face(), out);
                     }
@@ -8208,7 +8473,12 @@ impl App {
                 let y = foot - ch as f32 + (ch as f32 - h) / 2.0 + LAST_DROP * e;
                 shelf.draw_cart_at(shelf.index, [canvas.w / 2.0 - w / 2.0, y, w, h], out);
             }
-            Edit::Removing { game, since, .. } => {
+            Edit::Removing {
+                game,
+                since,
+                delete,
+                ..
+            } => {
                 let slide = crate::editing::ease_in(crate::editing::progress(
                     now,
                     *since,
@@ -8233,15 +8503,21 @@ impl App {
                 let around =
                     crate::editing::remove_stack(&self.shelf_games(shelf_at), self.shelf().index);
                 let rise = (1.0 - fade) * ENTER_RISE;
-                self.draw_stack(
-                    &around,
-                    canvas.w / 2.0,
-                    REMOVE_BASE + rise,
-                    STACK_PICKED,
-                    fade,
-                    0.0,
-                    out,
-                );
+                if *delete {
+                    for layer in 0..2 {
+                        self.draw_bin(layer, REMOVE_BASE + rise, fade, 0.0, out);
+                    }
+                } else {
+                    self.draw_stack(
+                        &around,
+                        canvas.w / 2.0,
+                        REMOVE_BASE + rise,
+                        STACK_PICKED,
+                        fade,
+                        0.0,
+                        out,
+                    );
+                }
                 let float = self.float_rect(
                     game,
                     canvas.w / 2.0,
@@ -8771,6 +9047,8 @@ impl App {
             Leaving::Removed { .. } => REMOVE_RISE_MS + FAN_MS,
             Leaving::Kept { .. } => FAN_MS,
             Leaving::LastRemoved { .. } => REMOVE_RISE_MS + LAST_RISE_MS,
+            Leaving::Binned { .. } => BIN_DROP_MS + BIN_OUT_MS,
+            Leaving::Unbinned { .. } => FAN_MS,
         }
     }
 
@@ -8987,6 +9265,45 @@ impl App {
                 ];
                 self.draw_game_at(game, rect, 1.0 - ease_out(g), 0.0, out);
             }
+            Leaving::Binned { game } => {
+                let fall = ease_in(progress(now, *start, BIN_DROP_MS));
+                let c = ease_in_out(progress(now, *start + BIN_DROP_MS, BIN_OUT_MS));
+                let thud = progress(now, *start + BIN_DROP_MS - 50, 240);
+                let squash = 0.07 * (thud * std::f32::consts::PI).sin();
+                self.draw_dim_at(1.0 - c, out);
+                self.draw_parted(None, (1.0 - c) * PART_PUSH, c, out);
+                self.draw_bin(0, REMOVE_BASE, 1.0 - c, squash, out);
+                if fall < 1.0 {
+                    let float = self.float_rect(
+                        game,
+                        mid,
+                        REMOVE_FLOAT_TOP + self.canvas().inset_y(),
+                        REMOVE_FLOAT,
+                    );
+                    let (w, h) = (float[2] * BIN_SHRINK, float[3] * BIN_SHRINK);
+                    let mouth = REMOVE_BASE - (slot_ui::BIN_STANDS - slot_ui::BIN_TOP) as f32;
+                    let inside = [mid - w / 2.0, mouth + BIN_SINK, w, h];
+                    let rect = Self::lerp_rect(float, inside, fall);
+                    self.draw_game_at(game, rect, 1.0, BIN_TILT * fall, out);
+                }
+                self.draw_bin(1, REMOVE_BASE, 1.0 - c, squash, out);
+            }
+            Leaving::Unbinned { game } => {
+                let c = ease_in_out(progress(now, *start, FAN_MS));
+                self.draw_dim_at(1.0 - c, out);
+                self.draw_parted(Some(game.stem.as_str()), (1.0 - c) * PART_PUSH, c, out);
+                for layer in 0..2 {
+                    self.draw_bin(layer, REMOVE_BASE + ENTER_RISE * c, 1.0 - c, 0.0, out);
+                }
+                let float = self.float_rect(
+                    game,
+                    mid,
+                    REMOVE_FLOAT_TOP + self.canvas().inset_y(),
+                    REMOVE_FLOAT,
+                );
+                let rect = Self::lerp_rect(float, self.home_rect(game), c);
+                self.draw_game_at(game, rect, 1.0, 0.0, out);
+            }
         }
         true
     }
@@ -9131,6 +9448,9 @@ impl App {
             Edit::Selecting { .. } => None,
             Edit::Choosing { .. } => Some(("Add to which collection?".to_string(), false)),
             Edit::Removing {
+                delete: true, last, ..
+            } => Some(("Delete this game? Saves stay.".to_string(), *last)),
+            Edit::Removing {
                 collection, last, ..
             } => {
                 let name = &self.collections[*collection].name;
@@ -9203,7 +9523,11 @@ impl App {
                 games.push(game.clone());
                 games.extend(around.iter().cloned());
             }
-            Some(Leaving::LastRemoved { game }) => games.push(game.clone()),
+            Some(
+                Leaving::LastRemoved { game }
+                | Leaving::Binned { game }
+                | Leaving::Unbinned { game },
+            ) => games.push(game.clone()),
             None => {}
         }
         let mut seats: Vec<(usize, usize)> =
@@ -9441,8 +9765,572 @@ impl App {
         self.delete_prompt
     }
 
+    /// Asks whether to take the game in front off the card, the way a collection asks before a
+    /// game leaves it.
+    fn open_deleting(&mut self, now: Millis) {
+        let Some(game) = self.selected_game() else {
+            return;
+        };
+        self.edit = Some(crate::editing::Edit::Removing {
+            game,
+            collection: 0,
+            last: false,
+            since: now,
+            delete: true,
+        });
+    }
+
+    /// Takes the game being asked about off the card and lets its cart float away. Its saves
+    /// and states stay, so a game that comes back carries on where it was.
+    fn delete_from_card(&mut self) {
+        let Some(crate::editing::Edit::Removing { game, .. }) = self.edit.take() else {
+            return;
+        };
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let same = |c: &&Cart| c.platform == game.platform && c.stem == game.stem;
+        let Some(rom) = self.carts().find(same).map(|c| c.rom.clone()) else {
+            return;
+        };
+        if let Err(e) = std::fs::remove_file(&rom) {
+            eprintln!("slot: could not delete {}: {e}", rom.display());
+            return;
+        }
+        if game.platform == Platform::Pico8 {
+            let label = format!("{}.png", game.stem);
+            let labels = root.join("Labels").join(game.platform.dir_name());
+            let _ = std::fs::remove_file(labels.join(label));
+        }
+        self.gifts.remove(&root, game.platform, &game.stem);
+        let around =
+            crate::editing::remove_stack(&self.shelf_games(self.shelf_at), self.shelf().index);
+        self.after_delete = Some(around.first().cloned());
+        self.leaving = Some((Leaving::Binned { game }, self.now()));
+    }
+
+    /// Reads the card again once a deleted game's cart is out of sight inside the bin.
+    fn settle_delete(&mut self) {
+        let dropping = match &self.leaving {
+            Some((Leaving::Binned { .. }, start)) => {
+                self.now().saturating_sub(*start) < BIN_DROP_MS
+            }
+            _ => false,
+        };
+        if dropping {
+            return;
+        }
+        let (Some(front), Some(root)) = (self.after_delete.take(), self.root.clone()) else {
+            return;
+        };
+        match slot_store::scan(&root) {
+            Ok(carts) => self.adopt_rescan(carts),
+            Err(e) => return eprintln!("slot: rescan after delete: {e:?}"),
+        }
+        let shelf = self.shelf_mut();
+        let at = front.and_then(|f| {
+            shelf
+                .carts
+                .iter()
+                .position(|c| c.platform == f.platform && c.stem == f.stem)
+        });
+        if let Some(at) = at {
+            shelf.select(at);
+        }
+    }
+
     pub fn set_reset_faces(&mut self, faces: Vec<(TexId, u32, u32)>) {
         self.reset_faces = faces;
+    }
+
+    pub fn set_times_up_faces(
+        &mut self,
+        times_up: Vec<(TexId, u32, u32)>,
+        more_time: Vec<(TexId, u32, u32)>,
+    ) {
+        self.times_up_faces = times_up;
+        self.more_time_faces = more_time;
+    }
+
+    pub fn screen_time(&self) -> &crate::screen_time::ScreenTime {
+        &self.screen_time
+    }
+
+    /// Whether the card saying today's play has run out is up over the game.
+    pub fn times_up(&self) -> bool {
+        self.times_up.is_some()
+    }
+
+    /// Whether that card has moved on to a grown-up choosing how much more time to give.
+    pub fn giving_more_time(&self) -> bool {
+        self.times_up == Some(TimesUp::More)
+    }
+
+    pub fn more_pick(&self) -> usize {
+        self.more_pick
+    }
+
+    /// What the shelf says about the play left today, when something limits it.
+    pub fn time_left_words(&self) -> Option<String> {
+        self.screen_time.shelf_words()
+    }
+
+    fn more_prompt_faces(&self) -> Vec<(TexId, u32, u32)> {
+        match self.more_time_faces[..] {
+            [title, _, _, _, _, back, give] => {
+                vec![title, self.more_time_faces[1 + self.more_pick], back, give]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn save_screen_time(&mut self) {
+        self.screen_time_saved = self.now();
+        self.screen_time_unsaved = false;
+        if let Some(root) = &self.root {
+            if let Err(e) = self.screen_time.save(root) {
+                eprintln!("slot: screen time: {e}");
+            }
+        }
+    }
+
+    /// A game is on screen and running: not paused under a menu, a card or a prompt.
+    fn play_running(&self) -> bool {
+        matches!(self.phase, Phase::Playing { .. })
+            && !self.game_menu_open()
+            && self.in_game_menu().is_none()
+            && !self.repair_prompt
+            && !self.shutting_down()
+            && self.invite_card().is_none()
+            && self.times_up.is_none()
+    }
+
+    /// Counts running play against today's allowance, warns as it runs low, and puts the card
+    /// up when it is gone.
+    /// The open cheat list's place, while a player is choosing cheats over a paused game.
+    pub fn cheat_menu(&self) -> Option<usize> {
+        self.cheat_menu
+    }
+
+    /// The seated game's cheats and whether each is switched on.
+    pub fn cheats(&self) -> impl Iterator<Item = (&slot_store::Cheat, bool)> {
+        self.cheats.iter().zip(self.cheats_on.iter().copied())
+    }
+
+    /// The cheats the core should now have in force, handed over once.
+    pub fn take_cheats(&mut self) -> Option<Vec<String>> {
+        self.cheats_pending.take()
+    }
+
+    /// Cheats run on mGBA and Gambatte, and never while linked to another player.
+    fn cheats_allowed(&self) -> bool {
+        matches!(self.core, Core::Mgba | Core::Gambatte) && !self.link_active()
+    }
+
+    fn cheat_codes(&self) -> Vec<String> {
+        match self.cheats_allowed() {
+            true => self
+                .cheats()
+                .filter(|(_, on)| *on)
+                .map(|(cheat, _)| cheat.code.clone())
+                .collect(),
+            false => Vec::new(),
+        }
+    }
+
+    /// Reads the seated game's cheat file and puts the cheats it left switched on in force.
+    fn load_cheats(&mut self) {
+        self.cheat_menu = None;
+        self.cheat_file = match (&self.root, self.seated_cart()) {
+            (Some(root), Some(cart)) => slot_store::find_cheats(root, cart.platform, &cart.stem),
+            _ => None,
+        };
+        self.cheats = self
+            .cheat_file
+            .as_deref()
+            .map(slot_store::read_cheats)
+            .unwrap_or_default();
+        let on = self
+            .cheat_file
+            .as_deref()
+            .map(slot_store::read_cheats_on)
+            .unwrap_or_default();
+        self.cheats_on = self.cheats.iter().map(|c| on.contains(&c.name)).collect();
+        let codes = self.cheat_codes();
+        self.cheats_pending = (!codes.is_empty()).then_some(codes);
+    }
+
+    fn open_cheats(&mut self) {
+        if self.cheats.is_empty() || !self.cheats_allowed() {
+            return self.refuse();
+        }
+        self.cheat_menu = Some(0);
+    }
+
+    pub fn manual(&self) -> Option<Manual> {
+        self.manual
+    }
+
+    pub fn manual_face(&self, spread: usize) -> Option<TexId> {
+        self.manual_faces.get(spread).copied().flatten()
+    }
+
+    pub fn has_manual_shade(&self) -> bool {
+        self.manual_shade.is_some()
+    }
+
+    pub fn set_manual_shade(&mut self, tex: TexId) {
+        self.manual_shade = Some(tex);
+    }
+
+    pub fn set_manual_face(&mut self, spread: usize, tex: TexId) {
+        if let Some(face) = self.manual_faces.get_mut(spread) {
+            *face = Some(tex);
+        }
+    }
+
+    fn manual_pan_room(&self) -> (f32, f32) {
+        let c = self.canvas();
+        (
+            (MANUAL_W * 2.0 - c.w).max(0.0),
+            (MANUAL_H * 2.0 - c.h).max(0.0),
+        )
+    }
+
+    fn manual_input(&mut self, mut m: Manual, action: Action) {
+        let btn = match action {
+            Action::GbaDown(btn) => btn,
+            Action::QuickMenu => {
+                self.manual = None;
+                return;
+            }
+            _ => return,
+        };
+        let last = MANUAL_SPREADS - 1;
+        let was = m.spread;
+        match (m.zoom, btn) {
+            (None, Btn::B) => {
+                self.manual = None;
+                return;
+            }
+            (None, Btn::Left | Btn::L1) => m.spread = m.spread.saturating_sub(1),
+            (None, Btn::Right | Btn::R1) => m.spread = (m.spread + 1).min(last),
+            (None, Btn::A) if m.spread == 0 => m.spread = 1,
+            (None, Btn::A) => m.zoom = Some((0.0, 0.0)),
+            (Some(_), Btn::A | Btn::B) => m.zoom = None,
+            (Some((x, y)), Btn::Left | Btn::Right | Btn::Up | Btn::Down) => {
+                let (room_x, room_y) = self.manual_pan_room();
+                let (dx, dy) = match btn {
+                    Btn::Left => (-MANUAL_PAN, 0.0),
+                    Btn::Right => (MANUAL_PAN, 0.0),
+                    Btn::Up => (0.0, -MANUAL_PAN),
+                    _ => (0.0, MANUAL_PAN),
+                };
+                m.zoom = Some(((x + dx).clamp(0.0, room_x), (y + dy).clamp(0.0, room_y)));
+            }
+            _ => return,
+        }
+        if m.spread != was {
+            m.turn = Some((was, self.now()));
+            self.sfx = Some(match (was, m.spread) {
+                (from, _) if from == 0 || from == last => Sfx::BookOpen,
+                (_, to) if to == 0 || to == last => Sfx::BookClose,
+                (_, to) if to % 2 == 0 => Sfx::PageTurn,
+                _ => Sfx::PageTurnAlt,
+            });
+        }
+        self.manual = Some(m);
+    }
+
+    pub fn manual_turning(&self) -> Option<(usize, f32)> {
+        let (from, since) = self.manual?.turn?;
+        let u = self.now().saturating_sub(since) as f32 / MANUAL_TURN_MS as f32;
+        (u < 1.0).then_some((from, u))
+    }
+
+    fn draw_manual_turn(
+        &self,
+        m: Manual,
+        from: usize,
+        u: f32,
+        at: (f32, f32),
+        out: &mut Vec<Draw>,
+    ) {
+        let (Some(new), Some(old)) = (self.manual_face(m.spread), self.manual_face(from)) else {
+            return;
+        };
+        let (x, y) = at;
+        let forward = m.spread > from;
+        let u = crate::editing::ease_in_out(u);
+        let gutter = x + MANUAL_EDGE + MANUAL_PAGE_W;
+        let top = y + MANUAL_EDGE;
+        let half = |tex: TexId, right: bool, out: &mut Vec<Draw>| {
+            let off = if right { MANUAL_W / 2.0 } else { 0.0 };
+            out.push(Draw::Part {
+                x: x + off,
+                y,
+                w: MANUAL_W / 2.0,
+                h: MANUAL_H,
+                tex,
+                alpha: 1.0,
+                uv: [off / MANUAL_W, 0.0, 0.5, 1.0],
+            });
+        };
+        half(new, forward, out);
+        half(old, !forward, out);
+        let dir = if forward { 1.0 } else { -1.0 };
+        let theta = u * std::f32::consts::PI;
+        let strip = MANUAL_PAGE_W / MANUAL_STRIPS as f32;
+        let mid = top + MANUAL_PAGE_H / 2.0;
+        let edge = |x: f32, z: f32| {
+            let half = MANUAL_PAGE_H / 2.0 * (1.0 + z * MANUAL_NEAR);
+            (
+                [gutter + dir * x, mid - half],
+                [gutter + dir * x, mid + half],
+            )
+        };
+        let (mut x, mut z) = (0.0f32, 0.0f32);
+        for i in 0..MANUAL_STRIPS {
+            let (s0, s1) = (
+                i as f32 / MANUAL_STRIPS as f32,
+                (i + 1) as f32 / MANUAL_STRIPS as f32,
+            );
+            let lean = theta - MANUAL_BEND * theta.sin() * (1.0 - (s0 + s1) / 2.0);
+            let (top0, bottom0) = edge(x, z);
+            x += lean.cos() * strip;
+            z += lean.sin() * strip;
+            let (top1, bottom1) = edge(x, z);
+            let corners = [top0, top1, bottom1, bottom0];
+            let (tex, side) = match lean.cos() >= 0.0 {
+                true => (old, dir),
+                false => (new, -dir),
+            };
+            let across = |s: f32| (MANUAL_EDGE + MANUAL_PAGE_W * (1.0 + side * s)) / MANUAL_W;
+            out.push(Draw::Quad {
+                corners,
+                tex,
+                uv: [
+                    across(s0),
+                    MANUAL_EDGE / MANUAL_H,
+                    across(s1) - across(s0),
+                    MANUAL_PAGE_H / MANUAL_H,
+                ],
+                alpha: 1.0,
+            });
+            if let Some(shade) = self.manual_shade {
+                out.push(Draw::Quad {
+                    corners,
+                    tex: shade,
+                    uv: [0.0, 0.0, 1.0, 1.0],
+                    alpha: MANUAL_SHADE * lean.sin().abs(),
+                });
+            }
+        }
+    }
+
+    fn draw_manual(&self, m: Manual, out: &mut Vec<Draw>) {
+        let c = self.canvas();
+        self.draw_background(out);
+        out.push(Draw::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: c.w,
+            h: c.h,
+            colour: [0.0, 0.0, 0.0, MANUAL_DIM],
+        });
+        let Some(tex) = self.manual_face(m.spread) else {
+            return;
+        };
+        let at = (
+            c.centred(MANUAL_W).floor(),
+            ((c.h - MANUAL_H) / 2.0).floor(),
+        );
+        if let (Some((from, u)), None) = (self.manual_turning(), m.zoom) {
+            if self.manual_face(from).is_some() {
+                return self.draw_manual_turn(m, from, u, at, out);
+            }
+        }
+        let (x, y, scale) = match m.zoom {
+            Some((x, y)) => (-x, -y, 2.0),
+            None => (at.0, at.1, 1.0),
+        };
+        out.push(Draw::Tex {
+            x,
+            y,
+            w: MANUAL_W * scale,
+            h: MANUAL_H * scale,
+            tex,
+            alpha: 1.0,
+        });
+    }
+
+    fn cheats_input(&mut self, at: usize, action: Action) {
+        let n = self.cheats.len().max(1);
+        match action {
+            Action::GbaDown(Btn::Up) => self.cheat_menu = Some((at + n - 1) % n),
+            Action::GbaDown(Btn::Down) => self.cheat_menu = Some((at + 1) % n),
+            Action::GbaDown(Btn::B) | Action::QuickMenu => self.cheat_menu = None,
+            Action::GbaDown(Btn::A | Btn::Left | Btn::Right) => {
+                let Some(on) = self.cheats_on.get_mut(at) else {
+                    return;
+                };
+                *on = !*on;
+                let names: Vec<String> = self
+                    .cheats()
+                    .filter(|(_, on)| *on)
+                    .map(|(cheat, _)| cheat.name.clone())
+                    .collect();
+                if let Some(file) = &self.cheat_file {
+                    if let Err(e) = slot_store::write_cheats_on(file, &names) {
+                        eprintln!("slot: cheats: {}: {e}", file.display());
+                    }
+                }
+                self.cheats_pending = Some(self.cheat_codes());
+            }
+            _ => {}
+        }
+    }
+
+    fn tick_screen_time(&mut self) {
+        const LONGEST_TICK_MS: Millis = 2000;
+        const SAVE_EVERY_MS: Millis = 30_000;
+        const TIMES_UP_WAIT_MS: Millis = 10_000;
+        let now = self.now();
+        let dt = now
+            .saturating_sub(self.screen_time_seen)
+            .min(LONGEST_TICK_MS);
+        self.screen_time_seen = now;
+        if !self.screen_time.on {
+            self.times_up = None;
+            return;
+        }
+        self.screen_time.roll(self.wall_secs());
+        let running = self.play_running();
+        if running {
+            self.screen_time.count(dt as f64 / 1000.0);
+            self.screen_time_unsaved = true;
+            match self.screen_time.due_warning() {
+                Some(crate::screen_time::Warning::FiveMinutes) => {
+                    self.hud.toast(Toast::FiveMinutes, now)
+                }
+                Some(crate::screen_time::Warning::OneMinute) => {
+                    self.hud.toast(Toast::OneMinute, now)
+                }
+                None => {}
+            }
+            if self.screen_time.spent() {
+                self.times_up = Some(TimesUp::Asking { since: now });
+            }
+        }
+        let due = now.saturating_sub(self.screen_time_saved) >= SAVE_EVERY_MS;
+        if self.screen_time_unsaved && (due || !running) {
+            self.save_screen_time();
+        }
+        match self.times_up {
+            Some(_) if !matches!(self.phase, Phase::Playing { .. }) => self.times_up = None,
+            Some(_) if !self.screen_time.spent() => self.times_up = None,
+            Some(TimesUp::Asking { since })
+                if self.keyboard.is_none() && now.saturating_sub(since) >= TIMES_UP_WAIT_MS =>
+            {
+                self.end_times_up()
+            }
+            _ => {}
+        }
+    }
+
+    fn end_times_up(&mut self) {
+        self.times_up = None;
+        self.keyboard = None;
+        self.eject();
+    }
+
+    fn times_up_input(&mut self, state: TimesUp, action: Action) {
+        let picks = crate::screen_time::More::ALL.len();
+        match (state, action) {
+            (TimesUp::Asking { .. }, Action::GbaDown(Btn::A)) => self.end_times_up(),
+            (TimesUp::Asking { .. }, Action::GbaDown(Btn::X)) if self.screen_time.has_pin() => {
+                self.open_pin(PinStep::Enter(Unlocks::More))
+            }
+            (TimesUp::More, Action::GbaDown(Btn::Left)) => {
+                self.more_pick = (self.more_pick + picks - 1) % picks
+            }
+            (TimesUp::More, Action::GbaDown(Btn::Right)) => {
+                self.more_pick = (self.more_pick + 1) % picks
+            }
+            (TimesUp::More, Action::GbaDown(Btn::A)) => self.give_more_time(),
+            (TimesUp::More, Action::GbaDown(Btn::B)) => {
+                self.times_up = Some(TimesUp::Asking { since: self.now() })
+            }
+            _ => {}
+        }
+    }
+
+    fn give_more_time(&mut self) {
+        let more =
+            crate::screen_time::More::ALL[self.more_pick % crate::screen_time::More::ALL.len()];
+        self.screen_time.grant(more);
+        self.save_screen_time();
+        self.times_up = None;
+        self.hud.toast(Toast::MoreTime, self.now());
+    }
+
+    fn open_pin(&mut self, step: PinStep) {
+        let (title, subtitle) = match &step {
+            PinStep::Enter(_) => ("Enter PIN", "Ask a grown-up"),
+            PinStep::Choose { .. } => ("Choose a PIN", "4 digits that open Screen Time"),
+            PinStep::Again { .. } => ("Enter it again", "To be sure of it"),
+        };
+        let kb =
+            slot_ui::Keyboard::new(slot_ui::Layout::Numeric, title, Some(subtitle), "").secret(4);
+        self.keyboard = Some((kb, KeyboardFor::ScreenPin(step)));
+    }
+
+    fn pin_typed(&mut self, step: PinStep, text: &str) {
+        let again = |a: &mut App, why: &str| {
+            if let Some((kb, _)) = a.keyboard.as_mut() {
+                kb.clear();
+                kb.refuse(why);
+            }
+        };
+        match step {
+            PinStep::Enter(_) if !self.screen_time.pin_is(text) => again(self, "Wrong PIN"),
+            PinStep::Enter(unlocks) => {
+                self.keyboard = None;
+                match unlocks {
+                    Unlocks::Page => {
+                        self.phase = Phase::QuickMenu {
+                            row: QuickRow::StOn,
+                        }
+                    }
+                    Unlocks::Clock => {
+                        self.phase =
+                            clock_screen(self.utc_secs(), &self.state, self.has_saved(), true)
+                    }
+                    Unlocks::More => self.times_up = Some(TimesUp::More),
+                }
+            }
+            PinStep::Choose { .. } if !crate::screen_time::is_pin(text) => {
+                again(self, "A PIN is 4 digits")
+            }
+            PinStep::Choose { opens } => self.open_pin(PinStep::Again {
+                first: text.to_string(),
+                opens,
+            }),
+            PinStep::Again { first, opens } if first != text => {
+                self.open_pin(PinStep::Choose { opens });
+                again(self, "Those did not match")
+            }
+            PinStep::Again { first, opens } => {
+                self.keyboard = None;
+                self.screen_time.set_pin(&first);
+                self.save_screen_time();
+                if opens {
+                    self.phase = Phase::QuickMenu {
+                        row: QuickRow::StOn,
+                    };
+                }
+            }
+        }
     }
 
     pub fn set_shutdown_faces(&mut self, faces: Vec<(TexId, u32, u32)>) {
@@ -9882,6 +10770,10 @@ impl App {
         if !self.on_shelf() {
             return;
         }
+        if self.screen_time.spent() {
+            self.refuse();
+            return self.hud.toast(Toast::TimesUp, self.now());
+        }
         self.settle_saves();
         let at = self.shelf().index;
         let Some((cart, platform)) = self.shelf_mut().carts.get_mut(at).map(|c| {
@@ -10149,7 +11041,11 @@ impl App {
         let seat =
             slot_store::core_for_platform(&root, &cart.stem, cart.platform, self.state.gb_core);
         let now = self.now();
-        let mut picker = CorePicker::open(Core::pair(cart.platform), seat, now);
+        let pair = Core::pair(cart.platform);
+        if pair[0] == pair[1] {
+            return;
+        }
+        let mut picker = CorePicker::open(pair, seat, now);
         if self.core_faces_ready() {
             picker.start(now);
         }
@@ -12265,6 +13161,15 @@ impl App {
                     slot_ui::DS_LABEL_H,
                 ],
             ),
+            Platform::Pico8 => (
+                0.72,
+                [
+                    slot_ui::PICO_LABEL_X,
+                    slot_ui::PICO_LABEL_Y,
+                    slot_ui::PICO_LABEL_W,
+                    slot_ui::PICO_LABEL_H,
+                ],
+            ),
             Platform::Gb => (
                 0.72,
                 [
@@ -13003,6 +13908,7 @@ impl App {
             }
             return;
         }
+        self.take_store_carts();
         for (platform, stem) in std::mem::take(&mut self.romm_gifts) {
             self.gift_arrived(platform, &stem);
         }
@@ -13024,6 +13930,26 @@ impl App {
         if now >= self.romm_poll_at {
             self.romm_poll_at = now + ROMM_POLL_MS;
             self.romm_jobs.ask(RommJob::Claim);
+        }
+    }
+
+    /// Where the store leaves the carts it puts on the card while it is being played.
+    pub fn store_inbox(&self) -> crate::cart_store::Inbox {
+        self.store_inbox.clone()
+    }
+
+    /// Carts the store installed arrive like RomM's: wrapped, once the store is out of the slot.
+    /// Ones it removed leave the shelf then too.
+    fn take_store_carts(&mut self) {
+        let changes = match self.store_inbox.lock() {
+            Ok(mut inbox) => std::mem::take(&mut *inbox),
+            Err(_) => return,
+        };
+        for change in changes {
+            self.romm_carts = Some(change.carts);
+            if let Some(stem) = change.arrived {
+                self.romm_gifts.push((Platform::Pico8, stem));
+            }
         }
     }
 
@@ -13272,7 +14198,12 @@ impl App {
             self.held_dir = None;
         }
         match kb.press(btn) {
-            slot_ui::Typed::Cancelled => self.keyboard = None,
+            slot_ui::Typed::Cancelled => {
+                self.keyboard = None;
+                if let Some(TimesUp::Asking { since }) = &mut self.times_up {
+                    *since = self.clock as Millis;
+                }
+            }
             slot_ui::Typed::Done(text) => self.keyboard_done(text),
             _ => {}
         }
@@ -13297,6 +14228,7 @@ impl App {
                 slot_ui::Layout::General,
                 "",
             ),
+            KeyboardFor::ScreenPin(step) => self.pin_typed(step, &text),
             KeyboardFor::CollectionName => self.name_collection(text),
             KeyboardFor::RommServer => {
                 self.romm.server = text.trim().to_string();
@@ -13445,6 +14377,34 @@ impl App {
             selected, NetScreen,
         };
         let (snap, off) = (self.wifi(), self.state.wifi_off);
+        if let (Some(at), Some((g, _))) = (self.guide_chapters, &self.guide) {
+            let lines = g.headings().iter().map(|h| crate::networks::Line {
+                label: chapter_label(h.level, &h.title),
+                value: None,
+                lock: false,
+                bars: None,
+            });
+            return Some(NetScreen {
+                selected: at.min(g.headings().len().saturating_sub(1)),
+                lines: lines.collect(),
+                message: None,
+            });
+        }
+        if let Some(at) = self.cheat_menu {
+            let lines = self.cheats.iter().zip(&self.cheats_on);
+            return Some(NetScreen {
+                selected: at.min(self.cheats.len().saturating_sub(1)),
+                lines: lines
+                    .map(|(cheat, on)| crate::networks::Line {
+                        label: cheat_label(&cheat.name),
+                        value: Some(if *on { "On" } else { "Off" }.to_string()),
+                        lock: false,
+                        bars: None,
+                    })
+                    .collect(),
+                message: None,
+            });
+        }
         match &self.phase {
             Phase::Networks { pick } => {
                 let rows = list_rows(snap, off);
@@ -13479,6 +14439,12 @@ impl App {
 
     pub fn network_action(&self) -> Option<&'static str> {
         use crate::networks::{list_rows, page_rows, scan_rows, selected, NetRow, PageRow};
+        if self.guide_chapters.is_some() {
+            return Some("Open");
+        }
+        if self.cheat_menu.is_some() {
+            return Some("Change");
+        }
         let (snap, off) = (self.wifi(), self.state.wifi_off);
         let pick_action = |row: &NetRow| match row {
             NetRow::Saved(_) => "Open",
@@ -14782,6 +15748,7 @@ impl App {
     }
 
     fn shut_guide(&mut self) {
+        self.guide_chapters = None;
         self.save_guide_spot();
         self.guide = None;
     }
@@ -14793,6 +15760,31 @@ impl App {
         if let Err(e) = slot_store::write_guide_spot(root, path, guide.spot()) {
             eprintln!("slot: guide: {}: {e}", path.display());
         }
+    }
+
+    pub fn guide_chapters(&self) -> Option<usize> {
+        self.guide_chapters
+    }
+
+    fn guide_chapters_input(&mut self, at: usize, action: Action) {
+        let canvas = self.canvas();
+        let Some((g, _)) = &mut self.guide else {
+            self.guide_chapters = None;
+            return;
+        };
+        let n = g.headings().len().max(1);
+        self.guide_chapters = match action {
+            Action::GbaDown(Btn::Up) => Some((at + n - 1) % n),
+            Action::GbaDown(Btn::Down) => Some((at + 1) % n),
+            Action::GbaDown(Btn::L1) => Some(at.saturating_sub(8)),
+            Action::GbaDown(Btn::R1) => Some((at + 8).min(n - 1)),
+            Action::GbaDown(Btn::A) => {
+                g.jump_to_heading(at, canvas);
+                None
+            }
+            Action::GbaDown(Btn::B | Btn::Start | Btn::Y) | Action::QuickMenu => None,
+            _ => return,
+        };
     }
 
     fn guide_input(&mut self, action: Action) {
@@ -14828,6 +15820,11 @@ impl App {
                 g.zoom_by(-1, canvas);
             }
             Btn::X => g.toggle_wrap(canvas),
+            Btn::L2 => g.skip_heading(false, canvas),
+            Btn::R2 => g.skip_heading(true, canvas),
+            Btn::Start if !g.headings().is_empty() => {
+                self.guide_chapters = Some(g.heading_here().unwrap_or(0));
+            }
             Btn::Y => self.close_polaroids(),
             _ => {}
         }
@@ -15346,6 +16343,26 @@ fn tint_alpha(tint: WallpaperTint) -> f32 {
     }
 }
 
+/// A cheat's name cut to what fits beside its On or Off in the list.
+fn chapter_label(level: u8, title: &str) -> String {
+    match level {
+        0 | 1 => cheat_label(title),
+        2 => cheat_label(&format!("- {title}")),
+        _ => cheat_label(&format!("-- {title}")),
+    }
+}
+
+fn cheat_label(name: &str) -> String {
+    const FITS: usize = 25;
+    match name.chars().count() > FITS {
+        true => format!(
+            "{}..",
+            name.chars().take(FITS - 2).collect::<String>().trim_end()
+        ),
+        false => name.to_string(),
+    }
+}
+
 fn clock_screen(utc: i64, state: &SlotState, networked: bool, from_menu: bool) -> Phase {
     Phase::SetClock {
         picker: ClockPicker::new(utc, state.zone, state.clock_24h)
@@ -15409,8 +16426,9 @@ pub fn overlay_slot(platform: Platform) -> usize {
         Platform::Gba | Platform::Gbav => 0,
         Platform::Gb => 1,
         Platform::Gbc => 2,
+        Platform::Pico8 => 3,
         #[cfg(feature = "nds")]
-        Platform::Nds => 3,
+        Platform::Nds => 4,
     }
 }
 

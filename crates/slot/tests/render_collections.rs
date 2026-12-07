@@ -61,6 +61,14 @@ impl Rig {
     }
 
     fn build(cols_in: &[(&str, &str)], tweak: impl Fn(&mut slot_store::SlotState)) -> Option<Rig> {
+        Rig::build_on(cols_in, tweak, |_| {})
+    }
+
+    fn build_on(
+        cols_in: &[(&str, &str)],
+        tweak: impl Fn(&mut slot_store::SlotState),
+        prepare: impl Fn(&std::path::Path),
+    ) -> Option<Rig> {
         let surface = HeadlessSurface::new().ok()?;
         let mut c = Compositor::new(&surface).ok()?;
         let d = tmp_root_with_carts(&["Apotris", "Boktai", "Drill Dozer", "Fusion"]);
@@ -81,6 +89,7 @@ impl Rig {
         });
         tweak(&mut s);
         slot_store::write_slot_state(d.path(), &s).unwrap();
+        prepare(d.path());
         let mut f = Frontend::boot(Box::new(SimPlatform::at(d.path().to_path_buf())));
         f.upload_faces(&mut c);
         let now = f.app().now();
@@ -695,4 +704,265 @@ fn a_bundle_of_game_boy_carts_stays_under_the_heading() {
         0,
         "the bundle reaches into the heading row"
     );
+}
+
+#[test]
+fn deleting_a_game_shows_a_bin_and_drops_the_cart_into_it() {
+    let Some(mut r) = Rig::new() else {
+        return;
+    };
+    let shelf = r.frame("delete-shelf");
+    r.hold(Btn::X, slot_input::LIFT_HOLD_MS);
+    assert_eq!(
+        r.f.app().edit_heading().map(|(words, _)| words).as_deref(),
+        Some("Delete this game? Saves stay.")
+    );
+    let asked = r.frame("delete-asked");
+    assert!(
+        changed(&shelf, &asked, W / 2 - 60..W / 2 + 60, 250..390) > 4000,
+        "no bin under the floating cart"
+    );
+    r.step(vec![RawEvent::Down(Btn::A)], 16);
+    r.step(vec![RawEvent::Up(Btn::A)], 16);
+    r.settle(13);
+    let falling = r.frame("delete-falling");
+    assert!(
+        changed(&asked, &falling, W / 2 - 90..W / 2 + 90, 60..240) > 2000,
+        "the cart did not leave its place above the bin"
+    );
+    r.settle(8);
+    r.frame("delete-swallowed");
+    r.settle(90);
+    r.frame("delete-done");
+    assert!(!r.f.app().carts().any(|c| c.stem == "Boktai"));
+    assert_eq!(r.f.app().edit_heading(), None);
+}
+
+#[test]
+fn screen_time_shows_on_the_shelf_and_puts_a_card_over_the_game_when_it_runs_out() {
+    let limited = |root: &std::path::Path| {
+        std::fs::write(
+            root.join(slot::screen_time::CONF),
+            "on = true\npin = 4071\nweekday = 15\nweekend = 15\n",
+        )
+        .unwrap();
+    };
+    let Some(mut plain) = Rig::new() else {
+        return;
+    };
+    let without = plain.frame("time-shelf-off");
+    let Some(mut r) = Rig::build_on(&[], |_| {}, limited) else {
+        return;
+    };
+    let with = r.frame("time-shelf");
+    assert!(
+        changed(&without, &with, W / 2..W - 90, H - 60..H) > 150,
+        "no note of the time left in the shelf footer"
+    );
+    r.tap(Btn::A);
+    for _ in 0..600 {
+        if matches!(r.f.app().phase(), slot::app::Phase::Playing { .. }) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        r.settle(1);
+    }
+    if !matches!(r.f.app().phase(), slot::app::Phase::Playing { .. }) {
+        return;
+    }
+    r.settle(30);
+    r.frame("time-playing");
+    for _ in 0..460 {
+        r.step(vec![], 2000);
+        if r.f.app().times_up() {
+            break;
+        }
+    }
+    assert!(r.f.app().times_up(), "{:?}", r.f.app().phase());
+    r.settle(3);
+    let card = r.frame("time-up");
+    assert!(
+        lit_in(&card, 0..W, 190..290) > 800 && lit_in(&card, 0..W, 0..180) == 0,
+        "no card came up over the game"
+    );
+    r.step(vec![RawEvent::Down(Btn::X)], 16);
+    r.step(vec![RawEvent::Up(Btn::X)], 16);
+    r.settle(20);
+    assert!(r.f.app().keyboard().is_some_and(|k| k.is_secret()));
+    for btn in [Btn::A, Btn::A, Btn::A] {
+        r.step(vec![RawEvent::Down(btn)], 16);
+        r.step(vec![RawEvent::Up(btn)], 16);
+    }
+    r.settle(10);
+    r.frame("time-pin");
+}
+
+#[test]
+fn a_games_cheats_open_as_a_list_over_the_paused_game() {
+    let cheats = |root: &std::path::Path| {
+        let dir = root.join("Cheats/GBA");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut text = String::from("cheats = 30\n");
+        for (i, name) in ["Infinite Money", "Walk Through Walls", "No Random Battles"]
+            .iter()
+            .cycle()
+            .take(30)
+            .enumerate()
+        {
+            text += &format!(
+                "cheat{i}_desc = \"{name} {}\"\ncheat{i}_code = \"32000010+00FF\"\n",
+                i + 1
+            );
+        }
+        std::fs::write(dir.join("Boktai.cht"), text).unwrap();
+    };
+    let Some(mut r) = Rig::build_on(&[], |_| {}, cheats) else {
+        return;
+    };
+    r.tap(Btn::A);
+    for _ in 0..600 {
+        if matches!(r.f.app().phase(), slot::app::Phase::Playing { .. }) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        r.settle(1);
+    }
+    if !matches!(r.f.app().phase(), slot::app::Phase::Playing { .. }) {
+        return;
+    }
+    r.settle(30);
+    r.tap(Btn::Menu);
+    for _ in 0..10 {
+        if r.f.app().in_game_menu() == Some(slot_ui::QuickRow::Cheats) {
+            break;
+        }
+        r.tap(Btn::Down);
+    }
+    assert_eq!(r.f.app().in_game_menu(), Some(slot_ui::QuickRow::Cheats));
+    r.frame("cheats-menu");
+    r.tap(Btn::A);
+    assert_eq!(r.f.app().cheat_menu(), Some(0));
+    r.tap(Btn::A);
+    r.tap(Btn::Down);
+    let top = r.frame("cheats-list");
+    assert!(
+        lit_in(&top, 0..W, 40..H - 80) > 1500,
+        "the cheat list drew no text"
+    );
+    for _ in 0..17 {
+        r.tap(Btn::Down);
+    }
+    r.tap(Btn::A);
+    r.frame("cheats-list-far");
+    assert_eq!(r.f.app().cheats().filter(|(_, on)| *on).count(), 2);
+}
+
+#[test]
+fn the_manual_opens_from_settings_turns_its_pages_and_zooms() {
+    let Some(mut r) = Rig::build_on(&[], |_| {}, |_| {}) else {
+        return;
+    };
+    r.tap(Btn::Menu);
+    r.settle(30);
+    for _ in 0..slot_ui::QuickRow::Manual.position(&r.f.app().hidden_rows()) {
+        r.tap(Btn::Down);
+    }
+    assert_eq!(r.f.app().quick_menu(), Some(slot_ui::QuickRow::Manual));
+    r.frame("manual_row");
+    r.tap(Btn::A);
+    r.settle(4);
+    r.frame("manual_cover");
+    assert!(r.f.app().manual_face(0).is_some(), "the cover never loaded");
+    r.frame("manual_cover");
+    r.step(vec![RawEvent::Down(Btn::Right)], 16);
+    r.step(vec![RawEvent::Up(Btn::Right)], 16);
+    r.frame("manual_cover_turn");
+    r.settle(7);
+    r.frame("manual_cover_turn_a");
+    r.settle(7);
+    r.frame("manual_cover_turn_b");
+    r.settle(40);
+    r.frame("manual_spread");
+    r.frame("manual_spread");
+    r.tap(Btn::Right);
+    r.frame("manual_spread2");
+    r.step(vec![RawEvent::Down(Btn::Right)], 16);
+    r.step(vec![RawEvent::Up(Btn::Right)], 16);
+    r.settle(9);
+    r.frame("manual_turn_a");
+    r.settle(5);
+    r.frame("manual_turn_b");
+    r.settle(5);
+    r.frame("manual_turn_c");
+    r.settle(40);
+    for _ in 0..4 {
+        r.tap(Btn::Right);
+        r.frame("manual_walk");
+    }
+    r.step(vec![RawEvent::Down(Btn::Right)], 16);
+    r.step(vec![RawEvent::Up(Btn::Right)], 16);
+    r.settle(19);
+    r.frame("manual_back_turn");
+    r.settle(40);
+    r.frame("manual_back");
+    r.tap(Btn::Left);
+    r.tap(Btn::A);
+    r.tap(Btn::Right);
+    r.frame("manual_zoom");
+}
+
+#[test]
+fn a_guides_chapters_open_as_a_list_over_the_guide() {
+    let guide = |root: &std::path::Path| {
+        let dir = root.join("Guides/GBA");
+        std::fs::create_dir_all(&dir).unwrap();
+        let real = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../sdcard/Guides/GBA/Pokemon - Emerald Version (U).txt"
+        );
+        let text = std::fs::read_to_string(real).unwrap_or_else(|_| {
+            (1..=30)
+                .map(|i| format!("# Part {i}\n\n## A town\n\nSome words.\n\n"))
+                .collect()
+        });
+        std::fs::write(dir.join("Boktai.txt"), text).unwrap();
+    };
+    let Some(mut r) = Rig::build_on(&[], |_| {}, guide) else {
+        return;
+    };
+    r.tap(Btn::A);
+    for _ in 0..600 {
+        if matches!(r.f.app().phase(), slot::app::Phase::Playing { .. }) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        r.settle(1);
+    }
+    if !matches!(r.f.app().phase(), slot::app::Phase::Playing { .. }) {
+        return;
+    }
+    r.settle(30);
+    r.tap(Btn::Menu);
+    for _ in 0..10 {
+        if r.f.app().in_game_menu() == Some(slot_ui::QuickRow::Guide) {
+            break;
+        }
+        r.tap(Btn::Down);
+    }
+    r.tap(Btn::A);
+    assert!(r.f.app().guide().is_some(), "the guide never opened");
+    r.frame("guide-open");
+    r.tap(Btn::Start);
+    assert_eq!(r.f.app().guide_chapters(), Some(0));
+    for _ in 0..4 {
+        r.tap(Btn::Down);
+    }
+    let list = r.frame("guide-chapters");
+    assert!(
+        lit_in(&list, 0..W, 40..H - 80) > 1500,
+        "the chapter list drew no text"
+    );
+    r.tap(Btn::A);
+    assert_eq!(r.f.app().guide_chapters(), None);
+    r.frame("guide-jumped");
 }

@@ -23,6 +23,13 @@ fn root_for(platform: Platform) -> TempDir {
             std::fs::write(dir.join("Game.gba"), rom).unwrap();
             d
         }
+        Platform::Pico8 => {
+            let d = tmp_root_with_carts(&["Zzz"]);
+            let dir = d.path().join("Games").join(Platform::Pico8.dir_name());
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("Game.p8"), "pico-8 cartridge\n__lua__\n").unwrap();
+            d
+        }
         #[cfg(feature = "nds")]
         Platform::Nds => {
             let d = tmp_root_with_carts(&["Zzz"]);

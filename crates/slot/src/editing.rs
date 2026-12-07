@@ -40,6 +40,8 @@ pub enum Edit {
         collection: usize,
         last: bool,
         since: Millis,
+        /// The game is leaving the card, not just the collection.
+        delete: bool,
     },
     MovingGame {
         collection: usize,
