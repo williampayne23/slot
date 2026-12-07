@@ -394,6 +394,9 @@ pub struct LibretroCore {
     av: AvInfo,
     loaded: bool,
     state_size: Option<(usize, usize)>,
+    /// The core only starts its cart on the first frame, which wipes a state loaded before it.
+    starts_on_first_frame: bool,
+    ran: bool,
     _lib: Library,
 }
 
@@ -538,6 +541,10 @@ impl LibretroCore {
             },
             loaded: false,
             state_size: None,
+            starts_on_first_frame: dylib
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("fake08")),
+            ran: false,
             _lib: lib,
         })
     }
@@ -646,6 +653,7 @@ impl RetroCore for LibretroCore {
             return Err(CoreError::Load(format!("core refused {}", rom.display())));
         }
         self.loaded = true;
+        self.ran = false;
         let mut av = SystemAvInfo::default();
         {
             let _a = Active::bind(&mut self.host);
@@ -668,6 +676,7 @@ impl RetroCore for LibretroCore {
             return;
         }
         self.host.inputs = [p1.0, p2.0];
+        self.ran = true;
         let _a = Active::bind(&mut self.host);
         unsafe { (self.api.run)() };
     }
@@ -732,6 +741,10 @@ impl RetroCore for LibretroCore {
     fn unserialize(&mut self, data: &[u8]) -> Result<(), CoreError> {
         if data.is_empty() {
             return Err(CoreError::State("empty state".into()));
+        }
+        if self.starts_on_first_frame && !self.ran {
+            self.run_frame(ButtonMask::default());
+            self.host.audio.clear();
         }
         let ok = {
             let _a = Active::bind(&mut self.host);
