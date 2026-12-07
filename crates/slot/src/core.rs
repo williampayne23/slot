@@ -177,7 +177,8 @@ pub fn palette_for(
     rom: &Path,
     link: Option<u8>,
 ) -> Option<GbColors> {
-    (link.is_none() && platform.hardware() != Platform::Gba && dmg_only(rom)).then_some(chosen)
+    let game_boy = !matches!(platform.hardware(), Platform::Gba | Platform::Pico8);
+    (link.is_none() && game_boy && dmg_only(rom)).then_some(chosen)
 }
 
 pub fn dmg_only(rom: &Path) -> bool {
@@ -364,6 +365,16 @@ mod tests {
     use std::sync::Mutex;
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_pico8_cart_never_takes_a_game_boy_palette() {
+        let d = tempfile::tempdir().unwrap();
+        let rom = d.path().join("cart.p8.png");
+        std::fs::write(&rom, [0u8; 0x150]).unwrap();
+        let chosen = GbColors::Auto;
+        assert_eq!(palette_for(chosen, Platform::Gb, &rom, None), Some(chosen));
+        assert_eq!(palette_for(chosen, Platform::Pico8, &rom, None), None);
+    }
 
     #[test]
     fn palette_options_are_spelled_per_core() {

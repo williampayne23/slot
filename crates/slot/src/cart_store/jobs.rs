@@ -112,7 +112,17 @@ impl Clerk {
             .carts
             .iter()
             .map(|c| on_card(&games, &c.file))
-            .collect();
+            .collect::<Vec<bool>>();
+        for i in (0..have.len()).filter(|&i| have[i]) {
+            let entry = self.catalog.carts[i].clone();
+            if let Err(fail) = self.fetch_extras(&entry) {
+                eprintln!(
+                    "slot: store: {}: its other carts: {}",
+                    entry.file,
+                    fail.words()
+                );
+            }
+        }
         Ok((self.catalog.clone(), have))
     }
 
@@ -140,6 +150,7 @@ impl Clerk {
         let games = self.games();
         std::fs::create_dir_all(&games).map_err(|_| Fail::Card)?;
         let rom = games.join(&entry.file);
+        self.fetch_extras(&entry)?;
         if !on_card(&games, &entry.file) {
             slot_store::atomic_write(&rom, &bytes).map_err(|_| Fail::Card)?;
         }
@@ -148,6 +159,62 @@ impl Clerk {
         eprintln!("slot: store: {} is on the card", entry.file);
         self.tell_app(Change { carts, arrived });
         Ok(())
+    }
+
+    /// Puts the carts this one loads by name beside it, and keeps them off the shelf.
+    fn fetch_extras(&mut self, entry: &Entry) -> Result<(), Fail> {
+        if entry.with.is_empty() {
+            return Ok(());
+        }
+        let games = self.games();
+        std::fs::create_dir_all(&games).map_err(|_| Fail::Card)?;
+        let mut hidden = slot_store::companions(&self.root);
+        for extra in &entry.with {
+            if !on_card(&games, &extra.file) {
+                let bytes = (self.fetch)(&extra.url)?;
+                if bytes.is_empty() || bytes.len() > CART_LIMIT {
+                    return Err(Fail::Bad);
+                }
+                if extra
+                    .sha256
+                    .is_some_and(|want| want != <[u8; 32]>::from(Sha256::digest(&bytes)))
+                {
+                    return Err(Fail::Checksum);
+                }
+                slot_store::atomic_write(&games.join(&extra.file), &bytes)
+                    .map_err(|_| Fail::Card)?;
+            }
+            hidden.push(extra.file.to_lowercase());
+        }
+        slot_store::write_companions(&self.root, &hidden).map_err(|_| Fail::Card)
+    }
+
+    /// Takes off the card the carts only this one loads.
+    fn drop_extras(&mut self, entry: &Entry) -> Result<(), Fail> {
+        let games = self.games();
+        let kept: Vec<String> = self
+            .catalog
+            .carts
+            .iter()
+            .filter(|c| c.file != entry.file && on_card(&games, &c.file))
+            .flat_map(|c| c.with.iter().map(|e| e.file.to_lowercase()))
+            .collect();
+        let mut hidden = slot_store::companions(&self.root);
+        for extra in &entry.with {
+            let name = extra.file.to_lowercase();
+            if kept.contains(&name) {
+                continue;
+            }
+            if let Ok(entries) = std::fs::read_dir(&games) {
+                for e in entries.flatten() {
+                    if e.file_name().to_string_lossy().to_lowercase() == name {
+                        std::fs::remove_file(e.path()).map_err(|_| Fail::Card)?;
+                    }
+                }
+            }
+            hidden.retain(|h| *h != name);
+        }
+        slot_store::write_companions(&self.root, &hidden).map_err(|_| Fail::Card)
     }
 
     /// Takes a cart and its label off the card. Its saves stay, in case it comes back.
@@ -173,6 +240,9 @@ impl Clerk {
                     .join(Platform::Pico8.dir_name())
                     .join(label),
             );
+        }
+        if !entry.with.is_empty() {
+            self.drop_extras(&entry)?;
         }
         let carts = slot_store::scan(&self.root).map_err(|_| Fail::Card)?;
         eprintln!("slot: store: {} is off the card", entry.file);
@@ -362,5 +432,80 @@ pub(crate) mod tests {
         let (ask, tell, _) = clerk(root.path(), Some("http://nowhere.test/c.json"));
         ask.send(Ask::Open).unwrap();
         assert_eq!(tell.recv().unwrap(), Tell::Opened(Err(Fail::Offline)));
+    }
+
+    /// A store whose one cart loads two others by name, one of them a copy of itself.
+    fn pair_shop() -> Box<Fetch> {
+        Box::new(|url: &str| match url {
+            CATALOG => Ok(br#"{"carts":[{"name":"Ball","url":"Ball.p8","with":[
+                {"url":"Ball.p8","file":"ball_menu.p8"},{"url":"ball_match.p8"}]},
+                {"name":"Solo","url":"solo.p8"}]}"#
+                .to_vec()),
+            "http://store.test/Ball.p8" => Ok(text_cart('8')),
+            "http://store.test/ball_match.p8" => Ok(text_cart('3')),
+            "http://store.test/solo.p8" => Ok(text_cart('2')),
+            _ => Err(Fail::Offline),
+        })
+    }
+
+    fn pair_clerk(root: &Path) -> (Sender<Ask>, Receiver<Tell>, Inbox) {
+        let inbox: Inbox = Arc::new(Mutex::new(Vec::new()));
+        let (ask, tell) = spawn(
+            root.to_path_buf(),
+            Some(CATALOG.to_string()),
+            pair_shop(),
+            inbox.clone(),
+        );
+        (ask, tell, inbox)
+    }
+
+    fn shelf(root: &Path) -> Vec<String> {
+        slot_store::scan(root)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.stem)
+            .collect()
+    }
+
+    #[test]
+    fn a_cart_brings_the_carts_it_loads_and_they_stay_off_the_shelf() {
+        let root = tempfile::tempdir().unwrap();
+        let games = root.path().join("Games/PICO8");
+        let (ask, tell, inbox) = pair_clerk(root.path());
+        ask.send(Ask::Open).unwrap();
+        tell.recv().unwrap();
+        ask.send(Ask::Get(0)).unwrap();
+        assert_eq!(tell.recv().unwrap(), Tell::Got(0, Ok(())));
+        assert_eq!(
+            std::fs::read(games.join("ball_match.p8")).unwrap(),
+            text_cart('3')
+        );
+        assert!(on_card(&games, "ball_match.p8"));
+        assert_eq!(shelf(root.path()), ["Ball"]);
+        assert_eq!(inbox.lock().unwrap()[0].carts.len(), 1);
+
+        ask.send(Ask::Get(1)).unwrap();
+        tell.recv().unwrap();
+        ask.send(Ask::Remove(0)).unwrap();
+        assert_eq!(tell.recv().unwrap(), Tell::Removed(0, Ok(())));
+        assert!(!games.join("ball_match.p8").exists());
+        assert!(!root.path().join(slot_store::COMPANIONS_FILE).exists());
+        assert_eq!(shelf(root.path()), ["solo"]);
+    }
+
+    #[test]
+    fn opening_the_store_tops_up_a_cart_that_came_without_its_others() {
+        let root = tempfile::tempdir().unwrap();
+        let games = root.path().join("Games/PICO8");
+        std::fs::create_dir_all(&games).unwrap();
+        std::fs::write(games.join("Ball.p8"), text_cart('8')).unwrap();
+        let (ask, tell, _) = pair_clerk(root.path());
+        ask.send(Ask::Open).unwrap();
+        let Tell::Opened(Ok((_, have))) = tell.recv().unwrap() else {
+            panic!("the catalog did not open");
+        };
+        assert_eq!(have, [true, false]);
+        assert!(games.join("ball_match.p8").exists());
+        assert_eq!(shelf(root.path()), ["Ball"]);
     }
 }

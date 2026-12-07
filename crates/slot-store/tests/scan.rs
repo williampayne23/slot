@@ -211,3 +211,23 @@ fn twins_on_different_platforms_keep_no_tags() {
     let carts = scan(d.path()).unwrap();
     assert!(carts.iter().all(|c| c.tags.is_empty()));
 }
+
+#[test]
+fn a_pico8_companion_cart_stays_off_the_shelf() {
+    let d = tmp_root();
+    let games = d.path().join("Games/PICO8");
+    std::fs::create_dir_all(&games).unwrap();
+    for name in ["Ball.p8", "ball_match.p8", "Other.p8"] {
+        std::fs::write(games.join(name), "pico-8 cartridge\n__lua__\n").unwrap();
+    }
+    slot_store::write_companions(d.path(), &["Ball_Match.p8".into()]).unwrap();
+    let stems: Vec<String> = scan(d.path())
+        .unwrap()
+        .into_iter()
+        .map(|c| c.stem)
+        .collect();
+    assert_eq!(stems, ["Ball", "Other"]);
+    slot_store::write_companions(d.path(), &[]).unwrap();
+    assert!(!d.path().join(slot_store::COMPANIONS_FILE).exists());
+    assert_eq!(scan(d.path()).unwrap().len(), 3);
+}

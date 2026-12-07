@@ -64,7 +64,36 @@ pub fn scan_platform(root: &Path, platform: Platform) -> Result<Vec<Cart>, Store
     scan_of(root, &[platform])
 }
 
+/// PICO-8 carts another cart loads by name. They sit beside the games so the core finds them,
+/// and stay off the shelf. One file name a line.
+pub const COMPANIONS_FILE: &str = "Games/PICO8/companions.txt";
+
+/// The companion carts' file names, lower case.
+pub fn companions(root: &Path) -> Vec<String> {
+    std::fs::read_to_string(root.join(COMPANIONS_FILE))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim().to_lowercase())
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+pub fn write_companions(root: &Path, names: &[String]) -> std::io::Result<()> {
+    let mut names: Vec<String> = names.iter().map(|n| n.trim().to_lowercase()).collect();
+    names.sort();
+    names.dedup();
+    let path = root.join(COMPANIONS_FILE);
+    if names.is_empty() {
+        return match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    crate::atomic_write(&path, (names.join("\n") + "\n").as_bytes())
+}
+
 fn scan_of(root: &Path, platforms: &[Platform]) -> Result<Vec<Cart>, StoreError> {
+    let companions = companions(root);
     let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap_or_default();
     let shells = crate::cart_shell::layered(
         &read(crate::CART_SHELL_FILE),
@@ -89,6 +118,14 @@ fn scan_of(root: &Path, platforms: &[Platform]) -> Result<Vec<Cart>, StoreError>
             };
             let rom = entry.path();
             if is_hidden(&rom) || !platform.accepts(&rom) || !is_file(&entry) {
+                continue;
+            }
+            if platform == Platform::Pico8
+                && rom
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| companions.contains(&n.to_lowercase()))
+            {
                 continue;
             }
             let Some(stem) = rom.file_stem().and_then(|s| s.to_str()) else {

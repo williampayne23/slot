@@ -63,6 +63,7 @@ pub use scan::{
     clean_label, initial, is_hidden, label_tags, listing, scan, scan_platform, sort_key, Cart,
     StoreError,
 };
+pub use scan::{companions, write_companions, COMPANIONS_FILE};
 pub use shots::{shot_stamp, ShotDir, ShotEntry, SCREENSHOTS_DIR};
 pub use slot_state::{
     legacy_turbo_off, read_slot_state, write_slot_state, Appearance, BezelPick, Blending, Recent,
