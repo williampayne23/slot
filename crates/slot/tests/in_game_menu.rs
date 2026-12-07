@@ -441,6 +441,7 @@ fn exit_game_is_not_offered_with_only_one_cart() {
         QuickRow::Resume,
         QuickRow::UndoSave,
         QuickRow::States,
+        QuickRow::LinkUp,
         QuickRow::Settings,
         QuickRow::Resume,
     ];

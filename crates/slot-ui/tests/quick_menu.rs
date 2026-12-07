@@ -173,7 +173,9 @@ fn the_rows_run_in_the_order_the_user_chose() {
             QuickRow::ScreenTime,
             QuickRow::EraseData,
             QuickRow::StPin,
-            QuickRow::Cheats
+            QuickRow::Cheats,
+            QuickRow::LinkUp,
+            QuickRow::EndLink,
         ]
     );
     for page in [

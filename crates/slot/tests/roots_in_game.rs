@@ -58,6 +58,8 @@ fn a_game_with_nothing_saved_still_opens_its_menu_and_its_shader_can_be_turned_o
     assert_eq!(a.in_game_menu(), Some(QuickRow::Resume));
     assert!(!a.peeking());
     press(&mut a, Btn::Down);
+    assert_eq!(a.in_game_menu(), Some(QuickRow::LinkUp));
+    press(&mut a, Btn::Down);
     assert_eq!(a.in_game_menu(), Some(QuickRow::Settings));
     press(&mut a, Btn::A);
     assert_eq!(a.in_game_menu(), Some(QuickRow::Shader));
@@ -97,4 +99,29 @@ fn the_menu_draws_the_corners() {
     a.apply(Action::QuickMenu);
     frames(&mut a, 200);
     assert!(clock_drawn(&a), "the menu drew no clock");
+}
+
+#[test]
+fn link_up_in_the_game_menu_opens_the_same_picker_as_the_shortcut() {
+    let (_d, mut a) = playing(0);
+    a.apply(Action::GameMenu);
+    let by_shortcut = a.game_menu();
+    assert!(matches!(by_shortcut, Some(slot::app::GameMenu::Pick(_))));
+    press(&mut a, Btn::B);
+    assert_eq!(a.game_menu(), None);
+
+    a.apply(Action::QuickMenu);
+    frames(&mut a, 200);
+    press(&mut a, Btn::Down);
+    assert_eq!(a.in_game_menu(), Some(QuickRow::LinkUp));
+    press(&mut a, Btn::A);
+    assert_eq!(a.in_game_menu(), None);
+    assert_eq!(a.game_menu(), by_shortcut);
+}
+
+#[test]
+fn end_link_is_only_offered_while_linked() {
+    let (_d, a) = playing(0);
+    assert!(a.in_game_hidden().contains(&QuickRow::EndLink));
+    assert!(!a.in_game_hidden().contains(&QuickRow::LinkUp));
 }

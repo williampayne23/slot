@@ -142,6 +142,7 @@ fn a_pico8_cart_has_a_shader_but_no_colour_correction() {
     assert_eq!(a.quick_value(QuickRow::Shader), Some(QuickValue::Off));
     assert!(!a.in_game_hidden().contains(&QuickRow::Shader));
     assert!(a.in_game_hidden().contains(&QuickRow::ColourCorrection));
+    assert!(a.in_game_hidden().contains(&QuickRow::LinkUp));
     assert_eq!(a.quick_value(QuickRow::ColourCorrection), None);
     assert!(a.quick_value(QuickRow::PlayBrightness).is_some());
 }

@@ -2862,6 +2862,13 @@ impl App {
         if self.cheats.is_empty() || !self.cheats_allowed() {
             hidden.push(QuickRow::Cheats);
         }
+        let linkable = self.playing_platform() != Platform::Pico8;
+        if !linkable || self.link_active() {
+            hidden.push(QuickRow::LinkUp);
+        }
+        if !self.link_active() {
+            hidden.push(QuickRow::EndLink);
+        }
         let offer = match self.undo_available(self.now()) {
             true => self.pending.as_ref().map(|(what, _)| what),
             false => None,
@@ -3044,6 +3051,8 @@ impl App {
             | QuickRow::Screenshots
             | QuickRow::Guide
             | QuickRow::Cheats
+            | QuickRow::LinkUp
+            | QuickRow::EndLink
             | QuickRow::Settings
             | QuickRow::ExitGame
             | QuickRow::Palette
@@ -6074,6 +6083,10 @@ impl App {
             QuickRow::Screenshots => self.open_shots(),
             QuickRow::Guide => self.open_guide(),
             QuickRow::Cheats => self.open_cheats(),
+            QuickRow::LinkUp | QuickRow::EndLink => {
+                self.in_game_menu = None;
+                self.game_menu_shortcut();
+            }
             QuickRow::ExitGame => self.eject(),
             _ => {
                 if let Some(child) = row.child() {
@@ -6290,6 +6303,8 @@ impl App {
             | QuickRow::Screenshots
             | QuickRow::Guide
             | QuickRow::Cheats
+            | QuickRow::LinkUp
+            | QuickRow::EndLink
             | QuickRow::Settings
             | QuickRow::ExitGame
             | QuickRow::Shader
@@ -6473,6 +6488,8 @@ impl App {
             | QuickRow::Screenshots
             | QuickRow::Guide
             | QuickRow::Cheats
+            | QuickRow::LinkUp
+            | QuickRow::EndLink
             | QuickRow::Settings
             | QuickRow::ExitGame
             | QuickRow::Shader

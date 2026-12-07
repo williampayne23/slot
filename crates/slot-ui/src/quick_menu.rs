@@ -112,10 +112,12 @@ pub enum QuickRow {
     StMore,
     StPin,
     Cheats,
+    LinkUp,
+    EndLink,
 }
 
 impl QuickRow {
-    pub const ALL: [QuickRow; 101 + cfg!(feature = "nds") as usize] = [
+    pub const ALL: [QuickRow; 103 + cfg!(feature = "nds") as usize] = [
         QuickRow::Screen,
         QuickRow::DateTime,
         QuickRow::Manual,
@@ -219,6 +221,8 @@ impl QuickRow {
         QuickRow::StMore,
         QuickRow::StPin,
         QuickRow::Cheats,
+        QuickRow::LinkUp,
+        QuickRow::EndLink,
     ];
 
     pub const MAIN: [QuickRow; 6] = [
@@ -357,7 +361,7 @@ impl QuickRow {
         QuickRow::GbPalette,
     ];
 
-    pub const PLAY: [QuickRow; 10] = [
+    pub const PLAY: [QuickRow; 12] = [
         QuickRow::Resume,
         QuickRow::UndoSave,
         QuickRow::UndoLoad,
@@ -366,6 +370,8 @@ impl QuickRow {
         QuickRow::Screenshots,
         QuickRow::Guide,
         QuickRow::Cheats,
+        QuickRow::LinkUp,
+        QuickRow::EndLink,
         QuickRow::Settings,
         QuickRow::ExitGame,
     ];
@@ -437,6 +443,8 @@ impl QuickRow {
             | QuickRow::Screenshots
             | QuickRow::Guide
             | QuickRow::Cheats
+            | QuickRow::LinkUp
+            | QuickRow::EndLink
             | QuickRow::Settings
             | QuickRow::ExitGame => &QuickRow::PLAY,
             r if r.game_button().is_some() => &QuickRow::CONTROLS,
@@ -550,6 +558,8 @@ impl QuickRow {
             QuickRow::Screenshots => "Screenshots",
             QuickRow::Guide => "Guide",
             QuickRow::Cheats => "Cheats",
+            QuickRow::LinkUp => "Link Up",
+            QuickRow::EndLink => "End Link",
             QuickRow::Settings if cfg!(feature = "nds") => "Settings",
             QuickRow::Settings => "Screen",
             QuickRow::ExitGame => "Exit Game",
@@ -647,6 +657,8 @@ impl QuickRow {
                 | QuickRow::Screenshots
                 | QuickRow::Guide
                 | QuickRow::Cheats
+                | QuickRow::LinkUp
+                | QuickRow::EndLink
                 | QuickRow::Settings
                 | QuickRow::ExitGame
                 | QuickRow::General
@@ -1710,6 +1722,7 @@ fn scrolls(page: &[QuickRow]) -> bool {
         &QuickRow::CONTROLS[..],
         &QuickRow::SHORTCUTS,
         &QuickRow::GENERAL,
+        &QuickRow::PLAY,
         &QuickRow::PLAY_SCREEN,
     ]
     .contains(&page)
