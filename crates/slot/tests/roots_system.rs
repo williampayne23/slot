@@ -9,15 +9,18 @@ use slot_ui::QuickRow;
 #[test]
 fn the_system_rows_moved_to_general_and_tools() {
     assert_eq!(
-        &QuickRow::GENERAL[QuickRow::GENERAL.len() - 4..],
+        &QuickRow::GENERAL[QuickRow::GENERAL.len() - 3..],
+        [QuickRow::Wifi, QuickRow::DateTime, QuickRow::Nickname]
+    );
+    assert_eq!(
+        &QuickRow::NETWORK[QuickRow::NETWORK.len() - 3..],
         [
-            QuickRow::Wifi,
-            QuickRow::DateTime,
-            QuickRow::Nickname,
-            QuickRow::ScreenTime
+            QuickRow::CheckUpdates,
+            QuickRow::ScreenTime,
+            QuickRow::EraseData
         ]
     );
-    assert_eq!(QuickRow::NETWORK.last(), Some(&QuickRow::CheckUpdates));
+    assert_eq!(QuickRow::ScreenTime.parent(), Some(QuickRow::Network));
     assert_eq!(QuickRow::General.label(), "General");
     assert_eq!(QuickRow::Wifi.parent(), Some(QuickRow::General));
     assert_eq!(QuickRow::CheckUpdates.parent(), Some(QuickRow::Network));

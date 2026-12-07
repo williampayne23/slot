@@ -105,6 +105,7 @@ pub enum QuickRow {
     RommDisconnect,
     Overlay,
     ScreenTime,
+    EraseData,
     StOn,
     StSchoolDays,
     StWeekends,
@@ -114,7 +115,7 @@ pub enum QuickRow {
 }
 
 impl QuickRow {
-    pub const ALL: [QuickRow; 100 + cfg!(feature = "nds") as usize] = [
+    pub const ALL: [QuickRow; 101 + cfg!(feature = "nds") as usize] = [
         QuickRow::Screen,
         QuickRow::DateTime,
         QuickRow::Manual,
@@ -211,6 +212,7 @@ impl QuickRow {
         QuickRow::RommDisconnect,
         QuickRow::Overlay,
         QuickRow::ScreenTime,
+        QuickRow::EraseData,
         QuickRow::StOn,
         QuickRow::StSchoolDays,
         QuickRow::StWeekends,
@@ -228,7 +230,7 @@ impl QuickRow {
         QuickRow::About,
     ];
 
-    pub const GENERAL: [QuickRow; 9] = [
+    pub const GENERAL: [QuickRow; 8] = [
         QuickRow::Theme,
         QuickRow::Wallpaper,
         QuickRow::WallpaperTint,
@@ -237,7 +239,6 @@ impl QuickRow {
         QuickRow::Wifi,
         QuickRow::DateTime,
         QuickRow::Nickname,
-        QuickRow::ScreenTime,
     ];
 
     pub const SCREEN_TIME: [QuickRow; 5] = [
@@ -250,13 +251,15 @@ impl QuickRow {
 
     pub const WIFI: [QuickRow; 2] = [QuickRow::WifiPower, QuickRow::Networks];
 
-    pub const NETWORK: [QuickRow; 4 + cfg!(feature = "nds") as usize] = [
+    pub const NETWORK: [QuickRow; 6 + cfg!(feature = "nds") as usize] = [
         QuickRow::Server,
         QuickRow::Romm,
         QuickRow::FetchArt,
         #[cfg(feature = "nds")]
         QuickRow::FetchBoxArt,
         QuickRow::CheckUpdates,
+        QuickRow::ScreenTime,
+        QuickRow::EraseData,
     ];
 
     pub const ROMM: [QuickRow; 8] = [
@@ -399,17 +402,19 @@ impl QuickRow {
             | QuickRow::ShelfMode
             | QuickRow::Wifi
             | QuickRow::DateTime
-            | QuickRow::Nickname
-            | QuickRow::ScreenTime => &QuickRow::GENERAL,
+            | QuickRow::Nickname => &QuickRow::GENERAL,
             QuickRow::StOn
             | QuickRow::StSchoolDays
             | QuickRow::StWeekends
             | QuickRow::StMore
             | QuickRow::StPin => &QuickRow::SCREEN_TIME,
             QuickRow::WifiPower | QuickRow::Networks => &QuickRow::WIFI,
-            QuickRow::FetchArt | QuickRow::Romm | QuickRow::Server | QuickRow::CheckUpdates => {
-                &QuickRow::NETWORK
-            }
+            QuickRow::FetchArt
+            | QuickRow::Romm
+            | QuickRow::Server
+            | QuickRow::CheckUpdates
+            | QuickRow::ScreenTime
+            | QuickRow::EraseData => &QuickRow::NETWORK,
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => &QuickRow::NETWORK,
             QuickRow::RommProtocol
@@ -559,6 +564,7 @@ impl QuickRow {
             QuickRow::Server => "Gamebit",
             QuickRow::Nickname => "Nickname",
             QuickRow::ScreenTime | QuickRow::StOn => "Screen Time",
+            QuickRow::EraseData => "Erase Play Data",
             QuickRow::StSchoolDays => "School Days",
             QuickRow::StWeekends => "Weekends",
             QuickRow::StMore => "More Time Today",
@@ -665,6 +671,7 @@ impl QuickRow {
                 | QuickRow::RommPair
                 | QuickRow::RommDisconnect
                 | QuickRow::ScreenTime
+                | QuickRow::EraseData
                 | QuickRow::StPin
         )
     }

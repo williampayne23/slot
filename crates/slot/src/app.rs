@@ -514,6 +514,7 @@ pub enum Unlocks {
     Page,
     Clock,
     More,
+    Erase,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2957,7 +2958,7 @@ impl App {
 
     pub fn quick_value(&self, row: QuickRow) -> Option<QuickValue> {
         match row {
-            QuickRow::ScreenTime | QuickRow::StPin => None,
+            QuickRow::ScreenTime | QuickRow::StPin | QuickRow::EraseData => None,
             QuickRow::StOn => Some(QuickValue::flag(self.screen_time.on)),
             QuickRow::StSchoolDays => Some(QuickValue::allowance(self.screen_time.weekday)),
             QuickRow::StWeekends => Some(QuickValue::allowance(self.screen_time.weekend)),
@@ -4102,6 +4103,9 @@ impl App {
 
     fn reset_page(&mut self, row: QuickRow) {
         self.reset_prompt = None;
+        if row == QuickRow::EraseData {
+            return self.erase_play_data();
+        }
         let (what, written) = if row.game_button().is_some() {
             self.controls = Controls::default();
             let Some(root) = &self.root else {
@@ -4154,8 +4158,23 @@ impl App {
         self.reset_prompt.is_some()
     }
 
+    /// Marks the card to be wiped and restarts: the wipe happens on the way back up, before
+    /// anything is read, so nothing still running can write the old play data back.
+    fn erase_play_data(&mut self) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        if let Err(e) = std::fs::write(root.join(crate::root::ERASE_MARK), b"") {
+            eprintln!("slot: erase: {e}");
+            return;
+        }
+        self.restart();
+    }
+
     fn reset_prompt_faces(&self, row: QuickRow) -> Vec<(TexId, u32, u32)> {
-        let at = if row.game_button().is_some() {
+        let at = if row == QuickRow::EraseData {
+            6
+        } else if row.game_button().is_some() {
             0
         } else if row.shortcut().is_some() {
             2
@@ -4163,7 +4182,7 @@ impl App {
             4
         };
         match self.reset_faces[..] {
-            [_, _, _, _, _, _, cancel, reset] => {
+            [_, _, _, _, _, _, _, _, cancel, reset] => {
                 vec![
                     self.reset_faces[at],
                     self.reset_faces[at + 1],
@@ -6177,6 +6196,10 @@ impl App {
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => self.open_fetch_box_art(),
             QuickRow::CheckUpdates => self.open_check_for_updates(),
+            QuickRow::EraseData => match self.screen_time.on && self.screen_time.has_pin() {
+                true => self.open_pin(PinStep::Enter(Unlocks::Erase)),
+                false => self.reset_prompt = Some(QuickRow::EraseData),
+            },
             QuickRow::Server => self.open_server(),
             QuickRow::WifiPower => self.set_wifi_off(!self.state.wifi_off),
             QuickRow::Networks => self.open_networks(),
@@ -6500,6 +6523,7 @@ impl App {
             | QuickRow::RommDisconnect
             | QuickRow::Nickname
             | QuickRow::ScreenTime
+            | QuickRow::EraseData
             | QuickRow::StOn
             | QuickRow::StSchoolDays
             | QuickRow::StWeekends
@@ -10310,6 +10334,7 @@ impl App {
                             clock_screen(self.utc_secs(), &self.state, self.has_saved(), true)
                     }
                     Unlocks::More => self.times_up = Some(TimesUp::More),
+                    Unlocks::Erase => self.reset_prompt = Some(QuickRow::EraseData),
                 }
             }
             PinStep::Choose { .. } if !crate::screen_time::is_pin(text) => {

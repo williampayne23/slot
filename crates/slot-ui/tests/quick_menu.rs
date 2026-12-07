@@ -94,8 +94,7 @@ fn the_rows_run_in_the_order_the_user_chose() {
             "Recents",
             "Wi-Fi",
             "Date & Time",
-            "Nickname",
-            "Screen Time"
+            "Nickname"
         ]
     );
     assert_eq!(
@@ -172,6 +171,7 @@ fn the_rows_run_in_the_order_the_user_chose() {
             QuickRow::RommPair,
             QuickRow::RommDisconnect,
             QuickRow::ScreenTime,
+            QuickRow::EraseData,
             QuickRow::StPin,
             QuickRow::Cheats
         ]
@@ -200,7 +200,7 @@ fn a_hidden_row_is_stepped_over_and_takes_no_place() {
     let hidden = [QuickRow::WallpaperTint, QuickRow::DateTime];
     assert_eq!(QuickRow::Wallpaper.down(&hidden), QuickRow::ShelfMode);
     assert_eq!(QuickRow::ShelfMode.up(&hidden), QuickRow::Wallpaper);
-    assert_eq!(QuickRow::Theme.up(&hidden), QuickRow::ScreenTime);
+    assert_eq!(QuickRow::Theme.up(&hidden), QuickRow::Nickname);
     assert_eq!(QuickRow::ShelfMode.position(&hidden), 2);
     assert_eq!(QuickRow::Wallpaper.down(&[]), QuickRow::WallpaperTint);
     assert_eq!(QuickRow::ShelfMode.position(&[]), 3);
@@ -429,7 +429,7 @@ fn fetch_legends_are_built_like_the_other_prompts() {
 fn fetch_art_sits_below_romm_on_the_tools_page() {
     assert_eq!(
         slot_ui::QuickRow::NETWORK.last(),
-        Some(&slot_ui::QuickRow::CheckUpdates)
+        Some(&slot_ui::QuickRow::EraseData)
     );
     assert_eq!(slot_ui::QuickRow::NETWORK[2], slot_ui::QuickRow::FetchArt);
     assert_eq!(slot_ui::QuickRow::FetchArt.label(), "Fetch Missing Art");
@@ -546,6 +546,8 @@ fn tools_labels() -> Vec<&'static str> {
         labels.push("Fetch Box Art");
     }
     labels.push("Check for Updates");
+    labels.push("Screen Time");
+    labels.push("Erase Play Data");
     labels
 }
 

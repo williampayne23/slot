@@ -79,12 +79,16 @@ fn type_pin(a: &mut App, digits: &str) {
 
 fn open_general_row(a: &mut App, row: QuickRow) {
     a.apply(Action::QuickMenu);
-    press(a, Btn::A);
-    for _ in 0..QuickRow::GENERAL.len() {
-        if matches!(a.phase(), Phase::QuickMenu { row: at } if *at == row) {
-            break;
+    for want in [row.parent().expect("a row on a page"), row] {
+        for _ in 0..QuickRow::ALL.len() {
+            if matches!(a.phase(), Phase::QuickMenu { row: at } if *at == want) {
+                break;
+            }
+            press(a, Btn::Down);
         }
-        press(a, Btn::Down);
+        if want != row {
+            press(a, Btn::A);
+        }
     }
     assert!(
         matches!(a.phase(), Phase::QuickMenu { row: at } if *at == row),
@@ -325,4 +329,73 @@ fn the_page_and_the_clock_ask_for_the_pin_while_screen_time_is_on() {
         "{:?}",
         a.phase()
     );
+}
+
+fn left_by_play(root: &std::path::Path) {
+    for sub in [
+        "Saves/GBA",
+        "States/GBA",
+        "Collections",
+        "Screenshots",
+        "Guides/GBA",
+        "Cheats/GBA",
+    ] {
+        std::fs::create_dir_all(root.join(sub)).unwrap();
+    }
+    std::fs::write(root.join("Saves/GBA/Emerald.sav"), b"save").unwrap();
+    std::fs::write(root.join("States/GBA/Emerald.state"), b"state").unwrap();
+    std::fs::write(root.join("Guides/GBA/Emerald.txt"), b"guide").unwrap();
+    std::fs::write(root.join("Cheats/GBA/Emerald.cht"), b"cheats").unwrap();
+}
+
+#[test]
+fn erasing_play_data_asks_first_and_wipes_on_the_next_start() {
+    let d = card("");
+    left_by_play(d.path());
+    let mark = d.path().join(slot::root::ERASE_MARK);
+    let (mut a, _clock) = boot(&d);
+    open_general_row(&mut a, QuickRow::EraseData);
+    assert!(a.reset_prompt(), "no question was asked");
+    press(&mut a, Btn::B);
+    assert!(!a.reset_prompt() && !mark.exists(), "B did not back out");
+    press(&mut a, Btn::A);
+    assert!(a.reset_prompt());
+    let restarted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        press(&mut a, Btn::A);
+    }));
+    assert!(restarted.is_err(), "slot did not ask the device to restart");
+    assert!(mark.exists(), "nothing was left for the next start");
+    assert!(d.path().join("Saves/GBA/Emerald.sav").exists());
+
+    slot::root::ensure(d.path());
+    assert!(!mark.exists());
+    for gone in [
+        "Saves/GBA/Emerald.sav",
+        "States/GBA/Emerald.state",
+        "Config/slot.state",
+    ] {
+        assert!(!d.path().join(gone).exists(), "{gone} survived");
+    }
+    assert!(!d.path().join("Collections").exists());
+    for kept in [
+        "Games/GBA/Emerald.gba",
+        "Guides/GBA/Emerald.txt",
+        "Cheats/GBA/Emerald.cht",
+    ] {
+        assert!(d.path().join(kept).exists(), "{kept} was lost");
+    }
+}
+
+#[test]
+fn erasing_play_data_wants_the_pin_while_screen_time_is_on() {
+    let d = card("on = true\npin = 1234\nweekday = 60\nweekend = 120\n");
+    let (mut a, _clock) = boot(&d);
+    open_general_row(&mut a, QuickRow::EraseData);
+    assert!(a.keyboard().is_some(), "no PIN was asked for");
+    assert!(!a.reset_prompt());
+    type_pin(&mut a, "1111");
+    assert!(!a.reset_prompt(), "a wrong PIN got through");
+    type_pin(&mut a, "1234");
+    assert!(a.reset_prompt(), "the right PIN did not ask the question");
+    assert!(!d.path().join(slot::root::ERASE_MARK).exists());
 }

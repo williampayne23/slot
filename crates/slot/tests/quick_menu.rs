@@ -374,7 +374,7 @@ fn tools_sits_between_screen_and_about() {
     assert_eq!(QuickRow::Network.label(), "Tools");
     assert_eq!(QuickRow::General.label(), "General");
     assert_eq!(QuickRow::WIFI, [QuickRow::WifiPower, QuickRow::Networks]);
-    assert_eq!(QuickRow::GENERAL.last(), Some(&QuickRow::ScreenTime));
+    assert_eq!(QuickRow::GENERAL.last(), Some(&QuickRow::Nickname));
     let (_d, mut a, _) = on_carousel();
     common::connect(&mut a);
     open_at(&mut a, QuickRow::Network);
@@ -395,6 +395,8 @@ fn tools_holds_the_online_tools() {
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt,
             QuickRow::CheckUpdates,
+            QuickRow::ScreenTime,
+            QuickRow::EraseData,
         ]
     );
     assert_eq!(
@@ -406,6 +408,8 @@ fn tools_holds_the_online_tools() {
             #[cfg(feature = "nds")]
             "Fetch Box Art",
             "Check for Updates",
+            "Screen Time",
+            "Erase Play Data",
         ]
     );
     assert_eq!(QuickRow::WIFI.map(QuickRow::label), ["Wi-Fi", "Network"]);

@@ -74,7 +74,7 @@ pub struct StoreCore {
 
 impl StoreCore {
     pub fn new(root: &Path, inbox: Inbox) -> StoreCore {
-        let url = super::catalog_url(root);
+        let url = Some(super::store_url(root));
         StoreCore::with_fetch(root, url, Box::new(jobs::http_fetch), inbox)
     }
 

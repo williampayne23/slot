@@ -999,3 +999,58 @@ fn the_menu_opens_from_the_pico8_shelf() {
     r.frame("pico8-menu");
     assert!(r.f.app().quick_menu().is_some());
 }
+
+fn pico8_rig() -> Option<Rig> {
+    let cards = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdcard/Games/PICO8");
+    if !cards.is_dir() {
+        return None;
+    }
+    Rig::build_on(
+        &[],
+        |s| {
+            s.shelf = Some("pico8".into());
+            s.shelf_cart = Some(slot_store::Recent {
+                platform: slot_store::Platform::Pico8,
+                stem: "Birds With Guns".into(),
+            });
+        },
+        |root| {
+            let dir = root.join("Games/PICO8");
+            std::fs::create_dir_all(&dir).unwrap();
+            for e in std::fs::read_dir(&cards).unwrap().flatten() {
+                std::fs::copy(e.path(), dir.join(e.file_name())).unwrap();
+            }
+        },
+    )
+}
+
+#[test]
+fn b_backs_out_of_adding_to_a_collection_on_any_shelf() {
+    for pico in [false, true] {
+        let Some(mut r) = (if pico { pico8_rig() } else { Rig::new() }) else {
+            return;
+        };
+        r.settle(60);
+        let shelf = r.frame(if pico {
+            "add-pico-shelf"
+        } else {
+            "add-gba-shelf"
+        });
+        r.hold(Btn::Y, FAVORITE_HOLD_MS);
+        r.settle(60);
+        let adding = r.frame(if pico { "add-pico" } else { "add-gba" });
+        assert_ne!(shelf, adding, "holding Y opened nothing (pico {pico})");
+        r.tap(Btn::B);
+        r.settle(120);
+        let back = r.frame(if pico {
+            "add-pico-back"
+        } else {
+            "add-gba-back"
+        });
+        assert!(
+            r.f.app().edit().is_none(),
+            "still editing after B (pico {pico})"
+        );
+        let _ = back;
+    }
+}

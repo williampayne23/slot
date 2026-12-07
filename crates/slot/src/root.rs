@@ -58,7 +58,25 @@ pub fn android_root(storage: &Path) -> PathBuf {
         .unwrap_or_else(|| storage.join("emulated/0/slot"))
 }
 
+/// Left at the card's root to ask for the play data to be erased on the next start, before
+/// anything has read it or can write it back.
+pub const ERASE_MARK: &str = "erase-play-data";
+
+const PLAY_DATA: [&str; 5] = ["Saves", "States", "Config", "Collections", "Screenshots"];
+
+/// Removes everything play leaves behind, so a card holds only what was put on it: games,
+/// labels, guides, cheats and wallpapers.
+pub fn erase_play_data(root: &Path) {
+    for sub in PLAY_DATA {
+        let _ = std::fs::remove_dir_all(root.join(sub));
+    }
+    let _ = std::fs::remove_file(root.join(ERASE_MARK));
+}
+
 pub fn ensure(root: &Path) {
+    if root.join(ERASE_MARK).exists() {
+        erase_play_data(root);
+    }
     for sub in DIRS {
         let _ = std::fs::create_dir_all(root.join(sub));
     }

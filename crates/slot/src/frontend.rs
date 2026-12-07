@@ -1821,6 +1821,8 @@ impl UiFaces {
                     menu_detail_face("Every shortcut goes back to its default."),
                     menu_face("Reset all shelf keys?"),
                     menu_detail_face("Every shelf key goes back to its default."),
+                    menu_face("Erase all play data?"),
+                    menu_detail_face("Saves, states and settings go. Games stay."),
                     cancel,
                     reset,
                 ]

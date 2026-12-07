@@ -63,6 +63,15 @@ pub fn catalog_url(root: &Path) -> Option<String> {
         .filter(|url| !url.is_empty())
 }
 
+/// Where the Store cart looks when store.conf does not name a catalog of its own.
+pub const DEFAULT_CATALOG: &str =
+    "https://raw.githubusercontent.com/williampayne23/slot/store/catalog.json";
+
+/// The catalog the Store cart opens: store.conf's, or this fork's own when the card names none.
+pub fn store_url(root: &Path) -> String {
+    catalog_url(root).unwrap_or_else(|| DEFAULT_CATALOG.to_string())
+}
+
 pub fn is_store_cart(rom: &Path) -> bool {
     let mut head = [0u8; 256];
     let Ok(mut file) = std::fs::File::open(rom) else {
@@ -126,6 +135,15 @@ mod tests {
         );
         std::fs::write(root.path().join(STORE_CONF), "catalog=\n").unwrap();
         assert_eq!(catalog_url(root.path()), None);
+    }
+
+    #[test]
+    fn a_card_with_no_catalog_of_its_own_opens_this_forks_store() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(store_url(root.path()), DEFAULT_CATALOG);
+        std::fs::create_dir_all(root.path().join("Config")).unwrap();
+        std::fs::write(root.path().join(STORE_CONF), "catalog=http://x/y.json\n").unwrap();
+        assert_eq!(store_url(root.path()), "http://x/y.json");
     }
 
     #[test]
