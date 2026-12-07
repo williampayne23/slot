@@ -11363,7 +11363,23 @@ impl App {
         snap.status.state == crate::wifi::State::Completed && snap.status.ip.is_some()
     }
 
+    fn store_seated(&self) -> bool {
+        self.seated_cart().is_some_and(|c| {
+            c.platform == Platform::Pico8
+                && c.rom
+                    .file_name()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(crate::cart_store::STORE_CART))
+        })
+    }
+
     fn wifi_wanted(&self) -> bool {
+        if self.store_seated() {
+            return !self.link_active()
+                && !self.shutting_down()
+                && !self.state.wifi_off
+                && self.has_saved()
+                && !matches!(self.phase, Phase::Doze { .. });
+        }
         matches!(
             self.phase,
             Phase::Shelf

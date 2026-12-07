@@ -34,7 +34,7 @@ fi
 rm -rf "$work"
 mkdir -p "$work"
 SLOT_VERSION="$version" task dist:device OUT="$work/$out"
-strings "$work/$out/System/slot" | grep -q "$version" ||
+strings "$work/$out/System/slot" | grep -c "$version" > /dev/null ||
   echo "warning: could not find $version in the built binary" >&2
 
 (cd "$work" && zip -qry "$zip" "$out")

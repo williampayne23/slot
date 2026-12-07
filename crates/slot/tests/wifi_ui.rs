@@ -125,6 +125,46 @@ fn a_game_releases_it() {
 }
 
 #[test]
+fn the_store_cart_keeps_it() {
+    let _g = serial();
+    let d = tmp_root_with_carts(&["Emerald"]);
+    let games = d.path().join("Games/PICO8");
+    std::fs::create_dir_all(&games).unwrap();
+    std::fs::write(
+        games.join("Store.p8"),
+        "pico-8 cartridge // http://www.pico-8.com\nversion 41\n__lua__\n-- slot:store\n",
+    )
+    .unwrap();
+    write_slot_state(
+        d.path(),
+        &SlotState {
+            clock_set: true,
+            shelf: Some("pico8".into()),
+            shelf_cart: Some(slot_store::Recent {
+                platform: slot_store::Platform::Pico8,
+                stem: "Store".into(),
+            }),
+            ..SlotState::default()
+        },
+    )
+    .unwrap();
+    std::fs::write(d.path().join("Config/wifi.conf"), b"network={}\n").unwrap();
+    let mut fake = Fake::demo();
+    fake.add("Home", "password", false);
+    let (mut a, _clock) = app_booting_at(d.path(), CLOCK_IS_SET);
+    assert_eq!(a.shelf_platform_name(), Some("PICO-8"));
+    let log = fake.log.clone();
+    a.set_wifi(Wifi::inline(Box::new(fake)));
+    settle(&mut a);
+    assert!(a.wifi().held);
+    a.apply(Action::Insert);
+    frames(&mut a, 2);
+    settle(&mut a);
+    assert_eq!(count(&log, "stop"), 0);
+    assert!(a.wifi().held);
+}
+
+#[test]
 fn sleep_releases_it_and_waking_holds_it_again() {
     let _g = serial();
     let (_d, mut a, log) = on_shelf();
