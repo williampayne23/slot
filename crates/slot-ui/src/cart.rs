@@ -100,7 +100,7 @@ pub fn folder_gb_shell(cart: &Cart) -> Option<GbShell> {
             _ if cart.platform == Platform::Gbc => GbShell::Rounded,
             _ => GbShell::Notched,
         }),
-        Platform::Pico8 => Some(GbShell::Pico),
+        Platform::Pico8 | Platform::Usagi => Some(GbShell::Pico),
     }
 }
 
@@ -118,7 +118,7 @@ pub fn shelf_shape(cart: &Cart) -> (Option<GbShell>, bool) {
     let outline = cart.shell.map(|c| c.outline);
     let shape = match (cart.platform, outline) {
         (Platform::Gba | Platform::Gbav, _) => None,
-        (Platform::Pico8, _) => Some(GbShell::Pico),
+        (Platform::Pico8 | Platform::Usagi, _) => Some(GbShell::Pico),
         #[cfg(feature = "nds")]
         (Platform::Nds, _) => None,
         (_, Some(Outline::Notched)) => Some(GbShell::Notched),
@@ -145,7 +145,7 @@ pub fn gb_shell_of(cart: &Cart) -> Option<GbShell> {
                 Class::Original | Class::DualMode => GbShell::Notched,
             },
         }),
-        Platform::Pico8 => Some(GbShell::Pico),
+        Platform::Pico8 | Platform::Usagi => Some(GbShell::Pico),
     }
 }
 
@@ -228,7 +228,7 @@ pub fn seated_box(platform: Platform) -> (u32, u32) {
             (SEATED_H * bitmaps::DS_CART_W + bitmaps::DS_CART_H / 2) / bitmaps::DS_CART_H,
             SEATED_H,
         ),
-        Platform::Gb | Platform::Gbc | Platform::Pico8 => (SEATED_W, GB_SEATED_H),
+        Platform::Gb | Platform::Gbc | Platform::Pico8 | Platform::Usagi => (SEATED_W, GB_SEATED_H),
     }
 }
 
@@ -237,7 +237,9 @@ pub fn cart_box(platform: Platform) -> (u32, u32) {
         Platform::Gba | Platform::Gbav => Shape::Gba,
         #[cfg(feature = "nds")]
         Platform::Nds => Shape::Ds,
-        Platform::Gb | Platform::Gbc | Platform::Pico8 => Shape::Gb(GbShell::Notched),
+        Platform::Gb | Platform::Gbc | Platform::Pico8 | Platform::Usagi => {
+            Shape::Gb(GbShell::Notched)
+        }
     });
     (s.w, s.h)
 }

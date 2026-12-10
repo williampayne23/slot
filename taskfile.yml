@@ -8,6 +8,7 @@ vars:
   GPSP_COMMIT: 7b2dd37394e2822110cacef321e9bb291a305b77
   GAMBATTE_COMMIT: 77f2567d718b8973d02caa2daa8dce4953faf811
   FAKE08_COMMIT: 814991a2571ad3970e386cef48f3b148aa1c27b9
+  USAGI_COMMIT: 21e25fe43aa2456f09e6e1eb7447387277ecdff6
   ANDROID_NDK:
     sh: echo "${ANDROID_NDK:-$HOME/Library/Android/sdk/ndk/30.0.15729638}"
   ANDROID_LIBS: vendor/android/arm64-v8a
@@ -504,6 +505,18 @@ tasks:
       - file vendor/fake08_libretro.so | grep -q aarch64
       - 'echo "built vendor/fake08_libretro.so"'
 
+  core:usagi:
+    desc: Build the aarch64 linux Usagi (Lua games) core from its pinned commit, with slot's libretro patch
+    status:
+      - test -f vendor/usagi_libretro.so
+      - test "$(cat vendor/usagi_libretro.so.meta 2>/dev/null)" = "$(sh cores/usagi/build.sh stamp {{.USAGI_COMMIT}})"
+    cmds:
+      - task: device:sh
+        vars:
+          CMD: sh cores/usagi/build.sh build {{.USAGI_COMMIT}} target-device/usagi vendor/usagi_libretro.so
+      - file vendor/usagi_libretro.so | grep -q aarch64
+      - 'echo "built vendor/usagi_libretro.so"'
+
   core:gambatte:update:
     desc: Refetch Gambatte's source archive and rebuild the core from it, even if the set is current
     cmds:
@@ -664,7 +677,7 @@ tasks:
 
   dist:device:
     desc: Build the SD2 tree for an H700 device, OUT defaults to ./dist-device
-    deps: [ core:device, core:gpsp, core:gambatte, core:fake08, fsck:exfat, build:device, web ]
+    deps: [ core:device, core:gpsp, core:gambatte, core:fake08, core:usagi, fsck:exfat, build:device, web ]
     vars:
       OUT: '{{.OUT | default "dist-device"}}'
     cmds:
@@ -684,10 +697,14 @@ tasks:
       - cp vendor/gambatte_libretro.so {{.OUT}}/System/
       - file vendor/fake08_libretro.so | grep -q aarch64
       - cp vendor/fake08_libretro.so {{.OUT}}/System/
+      - file vendor/usagi_libretro.so | grep -q aarch64
+      - cp vendor/usagi_libretro.so {{.OUT}}/System/
       - cp vendor/fsck.exfat {{.OUT}}/System/
       - cp -r licenses {{.OUT}}/System/licenses
       - cp vendor/fake08_libretro.so.license {{.OUT}}/System/licenses/fake08-LICENSE.md
       - cp vendor/fake08_libretro.so.meta {{.OUT}}/System/licenses/fake08-{{.FAKE08_COMMIT}}.meta
+      - cp vendor/usagi_libretro.so.license {{.OUT}}/System/licenses/usagi-UNLICENSE.txt
+      - cp vendor/usagi_libretro.so.meta {{.OUT}}/System/licenses/usagi-{{.USAGI_COMMIT}}.meta
       - cp vendor/exfatprogs-{{.EXFATPROGS_VERSION}}.tar.gz {{.OUT}}/System/licenses/
       - |
         set -euo pipefail

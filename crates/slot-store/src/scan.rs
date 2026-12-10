@@ -117,7 +117,13 @@ fn scan_of(root: &Path, platforms: &[Platform]) -> Result<Vec<Cart>, StoreError>
                 continue;
             };
             let rom = entry.path();
-            if is_hidden(&rom) || !platform.accepts(&rom) || !is_file(&entry) {
+            if is_hidden(&rom) {
+                continue;
+            }
+            // A game kept as a folder is shelved under the folder's name
+            // and started from the script inside it.
+            let folder = platform.folder_game(&rom);
+            if folder.is_none() && (!platform.accepts(&rom) || !is_file(&entry)) {
                 continue;
             }
             if platform == Platform::Pico8
@@ -128,7 +134,11 @@ fn scan_of(root: &Path, platforms: &[Platform]) -> Result<Vec<Cart>, StoreError>
             {
                 continue;
             }
-            let Some(stem) = rom.file_stem().and_then(|s| s.to_str()) else {
+            let named = match folder {
+                Some(_) => rom.file_name(),
+                None => rom.file_stem(),
+            };
+            let Some(stem) = named.and_then(|s| s.to_str()) else {
                 continue;
             };
             let stem = match platform {
@@ -152,7 +162,7 @@ fn scan_of(root: &Path, platforms: &[Platform]) -> Result<Vec<Cart>, StoreError>
                 shell: shells.get(&crate::cart_shell::key(stem)).copied(),
                 tags: Vec::new(),
                 label,
-                rom,
+                rom: folder.unwrap_or(rom),
             });
         }
     }

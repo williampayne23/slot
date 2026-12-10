@@ -4632,6 +4632,7 @@ impl App {
             Platform::Gb => self.state.shader_gb,
             Platform::Gbc => self.state.shader_gbc,
             Platform::Pico8 => self.state.shader_pico8,
+            Platform::Usagi => Shader::Off,
         }
     }
 
@@ -4660,7 +4661,7 @@ impl App {
             Platform::Gba | Platform::Gbav => self.state.colour_correction_gba,
             #[cfg(feature = "nds")]
             Platform::Nds => false,
-            Platform::Pico8 => false,
+            Platform::Pico8 | Platform::Usagi => false,
             Platform::Gb => self.state.colour_correction_gb,
             Platform::Gbc => self.state.colour_correction_gbc,
         }
@@ -6607,7 +6608,7 @@ impl App {
                 Platform::Gba | Platform::Gbav => QuickRow::GbaColourCorrection,
                 #[cfg(feature = "nds")]
                 Platform::Nds => QuickRow::GbaColourCorrection,
-                Platform::Pico8 => return true,
+                Platform::Pico8 | Platform::Usagi => return true,
                 Platform::Gb => QuickRow::GbColourCorrection,
                 Platform::Gbc => QuickRow::GbcColourCorrection,
             };
@@ -13240,7 +13241,7 @@ impl App {
                     slot_ui::DS_LABEL_H,
                 ],
             ),
-            Platform::Pico8 => (
+            Platform::Pico8 | Platform::Usagi => (
                 0.72,
                 [
                     slot_ui::PICO_LABEL_X,
@@ -16505,7 +16506,7 @@ pub fn overlay_slot(platform: Platform) -> usize {
         Platform::Gba | Platform::Gbav => 0,
         Platform::Gb => 1,
         Platform::Gbc => 2,
-        Platform::Pico8 => 3,
+        Platform::Pico8 | Platform::Usagi => 3,
         #[cfg(feature = "nds")]
         Platform::Nds => 4,
     }

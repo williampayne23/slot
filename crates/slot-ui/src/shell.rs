@@ -86,7 +86,7 @@ pub fn shell_for(cart: &Cart) -> Shell {
         #[cfg(feature = "nds")]
         Platform::Nds => gba_shell_for(""),
         Platform::Gb | Platform::Gbc => gb_shell_for(&cart.rom),
-        Platform::Pico8 => PICO8_SHELL,
+        Platform::Pico8 | Platform::Usagi => PICO8_SHELL,
     }
 }
 
@@ -103,7 +103,7 @@ pub fn indexed_shell(cart: &Cart) -> Option<Shell> {
         Platform::Nds => None,
         Platform::Gb | Platform::Gbc => slot_store::header_index::peek_gb_header(&cart.rom)
             .map(|h| gb_shell_from(h.as_ref(), &cart.rom)),
-        Platform::Pico8 => Some(PICO8_SHELL),
+        Platform::Pico8 | Platform::Usagi => Some(PICO8_SHELL),
     }
 }
 

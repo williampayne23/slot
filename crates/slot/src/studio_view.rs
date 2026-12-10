@@ -100,7 +100,7 @@ pub fn layout(canvas_w: f32, platform: Platform) -> Layout {
                 / slot_ui::CART_W as f32,
             slot_ui::DS_CART_H as f32 / slot_ui::DS_CART_W as f32,
         ),
-        Platform::Gb | Platform::Gbc | Platform::Pico8 => (
+        Platform::Gb | Platform::Gbc | Platform::Pico8 | Platform::Usagi => (
             if narrow { 248.0 } else { GB_CART_W as f32 },
             GB_CART_H as f32 / GB_CART_W as f32,
         ),
@@ -109,7 +109,9 @@ pub fn layout(canvas_w: f32, platform: Platform) -> Layout {
         Platform::Gba | Platform::Gbav => 0.0,
         #[cfg(feature = "nds")]
         Platform::Nds => 0.0,
-        Platform::Gb | Platform::Gbc | Platform::Pico8 => w * GB_ART_INSET / GB_CART_W as f32,
+        Platform::Gb | Platform::Gbc | Platform::Pico8 | Platform::Usagi => {
+            w * GB_ART_INSET / GB_CART_W as f32
+        }
     };
     let h = w * ratio;
     let (sin, cos) = CART_TILT.to_radians().abs().sin_cos();
@@ -118,7 +120,7 @@ pub fn layout(canvas_w: f32, platform: Platform) -> Layout {
         Platform::Gba | Platform::Gbav => slot_ui::LABEL_W as f32 / slot_ui::CART_W as f32,
         #[cfg(feature = "nds")]
         Platform::Nds => slot_ui::DS_LABEL_W as f32 / slot_ui::DS_CART_W as f32,
-        Platform::Gb | Platform::Gbc | Platform::Pico8 => {
+        Platform::Gb | Platform::Gbc | Platform::Pico8 | Platform::Usagi => {
             slot_ui::GB_LABEL_W as f32 / GB_CART_W as f32
         }
     };
@@ -608,7 +610,7 @@ pub fn marker_rest(canvas_w: f32, cart: &slot_store::Cart) -> MarkerRest {
     let cap_len = cap_end - cap_top;
     let reach = (units + CAP_GAP + cap_len) / units;
     let inset = match cart.platform {
-        Platform::Gb | Platform::Gbc | Platform::Pico8 => {
+        Platform::Gb | Platform::Gbc | Platform::Pico8 | Platform::Usagi => {
             l.cart_w * GB_ART_INSET / GB_CART_W as f32
         }
         _ => 0.0,
@@ -728,7 +730,9 @@ pub fn shelf_rect(canvas: slot_gfx::Canvas, cart: &slot_store::Cart) -> [f32; 4]
         Platform::Gba | Platform::Gbav => (slot_ui::CART_W as f32, slot_ui::CART_H as f32),
         #[cfg(feature = "nds")]
         Platform::Nds => (slot_ui::DS_CART_W as f32, slot_ui::DS_CART_H as f32),
-        Platform::Gb | Platform::Gbc | Platform::Pico8 => (GB_CART_W as f32, GB_CART_H as f32),
+        Platform::Gb | Platform::Gbc | Platform::Pico8 | Platform::Usagi => {
+            (GB_CART_W as f32, GB_CART_H as f32)
+        }
     };
     [(canvas.w - w) / 2.0, slot_ui::rest_y(canvas, h), w, h]
 }

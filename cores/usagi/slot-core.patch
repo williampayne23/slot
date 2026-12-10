@@ -1,0 +1,677 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index afb7dfe..28eb6e6 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -11,10 +11,18 @@ keywords = ["gamedev", "lua"]
+ categories = ["game-engines"]
+ exclude = ["examples", ".zed", "docs", "justfile", "*.sh"]
+ 
++[lib]
++name = "usagi_libretro"
++path = "src/main.rs"
++crate-type = ["cdylib"]
++
+ [features]
+ # Build against OpenGL ES 2.0 (GLSL 100) instead of desktop GL 3.3. Used by
+ # the linux-aarch64 release for better compat
+ gles = ["sola-raylib/opengl_es_20"]
++# Build as a libretro core: software rendered, no window, the frontend
++# paces frames, feeds buttons and takes the picture.
++libretro = ["sola-raylib/software_render", "sola-raylib/platform_memory"]
+ 
+ [dependencies]
+ clap = { version = "4", features = ["derive"] }
+@@ -94,3 +102,5 @@ panic = "abort"
+ 
+ [profile.release]
+ panic = "abort"
++
++[workspace]
+diff --git a/src/capture.rs b/src/capture.rs
+index 2f93135..9831bd4 100644
+--- a/src/capture.rs
++++ b/src/capture.rs
+@@ -423,6 +423,9 @@ fn io_err(e: gif::EncodingError) -> std::io::Error {
+ /// doesn't expose a Downloads dir, which keeps `usagi dev` / `usagi
+ /// run` working in odd shells and CI.
+ pub fn default_captures_dir() -> PathBuf {
++    if let Some(saves) = crate::host::saves() {
++        return saves.join("Usagi").join("captures");
++    }
+     if let Some(dirs) = directories::UserDirs::new()
+         && let Some(dl) = dirs.download_dir()
+     {
+diff --git a/src/host.rs b/src/host.rs
+new file mode 100644
+index 0000000..73a7e85
+--- /dev/null
++++ b/src/host.rs
+@@ -0,0 +1,40 @@
++//! State shared with a host that embeds the engine (a libretro
++//! frontend) in place of a window: it paces frames, feeds buttons and
++//! takes the picture.
++
++use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
++
++static ACTIVE: AtomicBool = AtomicBool::new(false);
++static DOWN: AtomicU32 = AtomicU32::new(0);
++
++pub fn active() -> bool {
++    ACTIVE.load(Ordering::Relaxed)
++}
++
++pub fn set_active(on: bool) {
++    ACTIVE.store(on, Ordering::Relaxed);
++}
++
++/// Held actions, as a bitmask indexed by `action - 1`.
++pub fn down() -> u32 {
++    DOWN.load(Ordering::Relaxed)
++}
++
++pub fn set_down(mask: u32) {
++    DOWN.store(mask, Ordering::Relaxed);
++}
++
++static SAVES: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
++
++/// The folder the host keeps save data in, when it named one. Each game
++/// gets its own folder inside it.
++pub fn saves() -> Option<std::path::PathBuf> {
++    if !active() {
++        return None;
++    }
++    SAVES.lock().unwrap_or_else(|e| e.into_inner()).clone()
++}
++
++pub fn set_saves(dir: Option<std::path::PathBuf>) {
++    *SAVES.lock().unwrap_or_else(|e| e.into_inner()) = dir;
++}
+diff --git a/src/input.rs b/src/input.rs
+index 1235de0..3f23378 100644
+--- a/src/input.rs
++++ b/src/input.rs
+@@ -1104,6 +1104,15 @@ impl InputState {
+         self.gamepad_family
+     }
+ 
++    /// Adds buttons an embedding host holds down. `down` is a bitmask
++    /// indexed by `action - 1`, like the action fields.
++    pub fn merge_host(&mut self, down: u32, prior: InputState) {
++        let was = prior.actions_down;
++        self.actions_down |= down;
++        self.actions_pressed |= self.actions_down & !was;
++        self.actions_released = (self.actions_released | was) & !self.actions_down;
++    }
++
+     pub fn action_down(&self, action: u32) -> bool {
+         action
+             .checked_sub(1)
+diff --git a/src/libretro.rs b/src/libretro.rs
+new file mode 100644
+index 0000000..cc7158b
+--- /dev/null
++++ b/src/libretro.rs
+@@ -0,0 +1,388 @@
++//! The engine as a libretro core: the frontend loads a project's
++//! `main.lua`, runs one frame per `retro_run`, and gets the picture as
++//! XRGB8888 at the game's own size.
++
++use std::cell::RefCell;
++use std::ffi::{CStr, c_char, c_uint, c_void};
++use std::rc::Rc;
++
++use crate::input;
++use crate::session::Session;
++use crate::vfs::FsBacked;
++
++type Environment = unsafe extern "C" fn(c_uint, *mut c_void) -> bool;
++type VideoRefresh = unsafe extern "C" fn(*const c_void, c_uint, c_uint, usize);
++type AudioSample = unsafe extern "C" fn(i16, i16);
++type AudioBatch = unsafe extern "C" fn(*const i16, usize) -> usize;
++type InputPoll = unsafe extern "C" fn();
++type InputState = unsafe extern "C" fn(c_uint, c_uint, c_uint, c_uint) -> i16;
++
++const SET_PIXEL_FORMAT: c_uint = 10;
++const GET_SAVE_DIRECTORY: c_uint = 31;
++const PIXEL_FORMAT_XRGB8888: c_uint = 1;
++const DEVICE_JOYPAD: c_uint = 1;
++const PAD_B: c_uint = 0;
++const PAD_Y: c_uint = 1;
++const PAD_UP: c_uint = 4;
++const PAD_DOWN: c_uint = 5;
++const PAD_LEFT: c_uint = 6;
++const PAD_RIGHT: c_uint = 7;
++const PAD_A: c_uint = 8;
++const PAD_X: c_uint = 9;
++
++#[repr(C)]
++pub struct GameInfo {
++    path: *const c_char,
++    data: *const c_void,
++    size: usize,
++    meta: *const c_char,
++}
++
++#[repr(C)]
++pub struct SystemInfo {
++    library_name: *const c_char,
++    library_version: *const c_char,
++    valid_extensions: *const c_char,
++    need_fullpath: bool,
++    block_extract: bool,
++}
++
++#[repr(C)]
++pub struct SystemAvInfo {
++    base_width: c_uint,
++    base_height: c_uint,
++    max_width: c_uint,
++    max_height: c_uint,
++    aspect_ratio: f32,
++    fps: f64,
++    sample_rate: f64,
++}
++
++/// The largest picture the frontend shows.
++const MAX_W: usize = 240;
++const MAX_H: usize = 160;
++
++/// The size a `w` by `h` picture is shown at: its own if it fits, else
++/// the largest of the same shape that does.
++fn fit(w: usize, h: usize) -> (usize, usize) {
++    if w <= MAX_W && h <= MAX_H {
++        (w, h)
++    } else if w * MAX_H >= h * MAX_W {
++        (MAX_W, (h * MAX_W / w).max(1))
++    } else {
++        ((w * MAX_H / h).max(1), MAX_H)
++    }
++}
++
++/// What the frontend hands over. A frontend may set these on one thread
++/// and run the game on another, so they are shared, unlike the game.
++#[derive(Clone, Copy)]
++struct Hooks {
++    environment: Option<Environment>,
++    video: Option<VideoRefresh>,
++    input_poll: Option<InputPoll>,
++    input_state: Option<InputState>,
++    audio: Option<AudioBatch>,
++}
++
++static HOOKS: std::sync::Mutex<Hooks> = std::sync::Mutex::new(Hooks {
++    environment: None,
++    video: None,
++    input_poll: None,
++    input_state: None,
++    audio: None,
++});
++
++fn hooks() -> Hooks {
++    *HOOKS.lock().unwrap_or_else(|e| e.into_inner())
++}
++
++fn set_hook(set: impl FnOnce(&mut Hooks)) {
++    set(&mut HOOKS.lock().unwrap_or_else(|e| e.into_inner()));
++}
++
++/// The running game. It lives on the thread that loaded it, which is
++/// the one that must run it.
++#[derive(Default)]
++struct Core {
++    session: Option<Session>,
++    frame: Vec<u32>,
++}
++
++thread_local! {
++    static CORE: RefCell<Core> = RefCell::new(Core::default());
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_api_version() -> c_uint {
++    1
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_init() {}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_deinit() {
++    CORE.with(|c| c.borrow_mut().session = None);
++}
++
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn retro_get_system_info(info: *mut SystemInfo) {
++    if let Some(info) = unsafe { info.as_mut() } {
++        info.library_name = c"Usagi".as_ptr();
++        info.library_version = concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast();
++        info.valid_extensions = c"lua|usagi".as_ptr();
++        info.need_fullpath = true;
++        info.block_extract = true;
++    }
++}
++
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn retro_get_system_av_info(info: *mut SystemAvInfo) {
++    let (w, h) = CORE.with(|c| {
++        c.borrow()
++            .session
++            .as_ref()
++            .map_or((320, 180), Session::resolution)
++    });
++    let (w, h) = fit(w as usize, h as usize);
++    let (w, h) = (w as c_uint, h as c_uint);
++    if let Some(info) = unsafe { info.as_mut() } {
++        *info = SystemAvInfo {
++            base_width: w,
++            base_height: h,
++            max_width: w,
++            max_height: h,
++            aspect_ratio: w as f32 / h as f32,
++            fps: 60.0,
++            sample_rate: f64::from(SAMPLE_RATE),
++        };
++    }
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_set_environment(cb: Environment) {
++    set_hook(|h| h.environment = Some(cb));
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_set_video_refresh(cb: VideoRefresh) {
++    set_hook(|h| h.video = Some(cb));
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_set_audio_sample(_cb: AudioSample) {}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_set_audio_sample_batch(cb: AudioBatch) {
++    set_hook(|h| h.audio = Some(cb));
++}
++
++/// The rate raylib mixes at. The build pins it (see slot's build
++/// script), along with a sound device that plays nowhere.
++const SAMPLE_RATE: u32 = 48_000;
++/// Most sound kept waiting for the frontend: a fifth of a second.
++const MIX_MAX: usize = SAMPLE_RATE as usize * 2 / 5;
++
++/// Sound raylib has mixed and the frontend has not yet taken, as
++/// interleaved stereo.
++static MIX: std::sync::Mutex<Vec<i16>> = std::sync::Mutex::new(Vec::new());
++
++/// raylib calls this on its sound thread with each mixed block.
++unsafe extern "C" fn mixed(data: *mut std::ffi::c_void, frames: c_uint) {
++    if data.is_null() {
++        return;
++    }
++    let block = unsafe { std::slice::from_raw_parts(data.cast::<f32>(), frames as usize * 2) };
++    let mut mix = MIX.lock().unwrap_or_else(|e| e.into_inner());
++    let room = MIX_MAX.saturating_sub(mix.len());
++    mix.extend(
++        block
++            .iter()
++            .take(room)
++            .map(|s| (s.clamp(-1.0, 1.0) * 32767.0) as i16),
++    );
++}
++
++fn listen() {
++    use std::sync::atomic::{AtomicBool, Ordering};
++    static LISTENING: AtomicBool = AtomicBool::new(false);
++    if !LISTENING.swap(true, Ordering::AcqRel) {
++        unsafe { sola_raylib::ffi::AttachAudioMixedProcessor(Some(mixed)) };
++    }
++}
++
++fn send_sound(audio: Option<AudioBatch>) {
++    let mix = std::mem::take(&mut *MIX.lock().unwrap_or_else(|e| e.into_inner()));
++    if let Some(audio) = audio.filter(|_| !mix.is_empty()) {
++        unsafe { audio(mix.as_ptr(), mix.len() / 2) };
++    }
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_set_input_poll(cb: InputPoll) {
++    set_hook(|h| h.input_poll = Some(cb));
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_set_input_state(cb: InputState) {
++    set_hook(|h| h.input_state = Some(cb));
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_set_controller_port_device(_port: c_uint, _device: c_uint) {}
++
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn retro_load_game(info: *const GameInfo) -> bool {
++    let Some(info) = (unsafe { info.as_ref() }) else {
++        return false;
++    };
++    if info.path.is_null() {
++        return false;
++    }
++    let Ok(path) = unsafe { CStr::from_ptr(info.path) }.to_str() else {
++        return false;
++    };
++    if let Some(environment) = hooks().environment {
++        let mut format = PIXEL_FORMAT_XRGB8888;
++        unsafe { environment(SET_PIXEL_FORMAT, (&raw mut format).cast()) };
++        let mut dir: *const c_char = std::ptr::null();
++        let named = unsafe { environment(GET_SAVE_DIRECTORY, (&raw mut dir).cast()) };
++        let dir = (named && !dir.is_null())
++            .then(|| unsafe { CStr::from_ptr(dir) }.to_str().ok())
++            .flatten()
++            .filter(|d| !d.is_empty())
++            .map(std::path::PathBuf::from);
++        crate::host::set_saves(dir);
++    }
++    crate::host::set_active(true);
++    crate::host::set_down(0);
++    let session = crate::cli::resolve_script_path(path)
++        .map_err(|e| e.to_string())
++        .and_then(|script| {
++            let vfs = Rc::new(FsBacked::from_script_path(std::path::Path::new(&script)));
++            Session::new(vfs, false).map_err(|e| e.to_string())
++        });
++    match session {
++        Ok(session) => {
++            listen();
++            MIX.lock().unwrap_or_else(|e| e.into_inner()).clear();
++            CORE.with(|c| {
++                let mut c = c.borrow_mut();
++                c.session = None;
++                c.session = Some(session);
++            });
++            true
++        }
++        Err(e) => {
++            eprintln!("usagi: could not load {path}: {e}");
++            false
++        }
++    }
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_unload_game() {
++    CORE.with(|c| c.borrow_mut().session = None);
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_reset() {}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_run() {
++    let Hooks {
++        input_poll: poll,
++        input_state: state,
++        video,
++        audio,
++        ..
++    } = hooks();
++    if let Some(poll) = poll {
++        unsafe { poll() };
++    }
++    let held = |id: c_uint| state.is_some_and(|s| unsafe { s(0, DEVICE_JOYPAD, 0, id) } != 0);
++    let mut down = 0u32;
++    for (action, ids) in [
++        (input::ACTION_LEFT, &[PAD_LEFT][..]),
++        (input::ACTION_RIGHT, &[PAD_RIGHT]),
++        (input::ACTION_UP, &[PAD_UP]),
++        (input::ACTION_DOWN, &[PAD_DOWN]),
++        (input::ACTION_BTN1, &[PAD_A]),
++        (input::ACTION_BTN2, &[PAD_B]),
++        (input::ACTION_BTN3, &[PAD_X, PAD_Y]),
++    ] {
++        if ids.iter().any(|id| held(*id)) {
++            down |= 1 << (action - 1);
++        }
++    }
++    crate::host::set_down(down);
++
++    CORE.with(|c| {
++        let mut c = c.borrow_mut();
++        let Core { session, frame, .. } = &mut *c;
++        let Some(session) = session.as_mut() else {
++            return;
++        };
++        session.frame();
++        let image = session.screen();
++        let (w, h) = (image.width as usize, image.height as usize);
++        if image.data.is_null() || w == 0 || h == 0 {
++            return;
++        }
++        // raylib reads the screen back bottom row first. A frontend with a
++        // fixed screen gets the picture scaled down to fit it, by nearest
++        // pixel, so nothing is cropped.
++        let rgba = unsafe { std::slice::from_raw_parts(image.data as *const u8, w * h * 4) };
++        let (ow, oh) = fit(w, h);
++        frame.clear();
++        frame.reserve(ow * oh);
++        for y in 0..oh {
++            let row = (h - 1 - y * h / oh) * w;
++            for x in 0..ow {
++                let p = &rgba[(row + x * w / ow) * 4..][..3];
++                frame.push((p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32);
++            }
++        }
++        if let Some(video) = video {
++            unsafe { video(frame.as_ptr().cast(), ow as c_uint, oh as c_uint, ow * 4) };
++        }
++    });
++    send_sound(audio);
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_serialize_size() -> usize {
++    0
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_serialize(_data: *mut c_void, _size: usize) -> bool {
++    false
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_unserialize(_data: *const c_void, _size: usize) -> bool {
++    false
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_cheat_reset() {}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_cheat_set(_index: c_uint, _enabled: bool, _code: *const c_char) {}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_get_memory_data(_id: c_uint) -> *mut c_void {
++    std::ptr::null_mut()
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_get_memory_size(_id: c_uint) -> usize {
++    0
++}
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_get_region() -> c_uint {
++    0
++}
+diff --git a/src/main.rs b/src/main.rs
+index a7d70b7..c2df1e6 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -24,7 +24,10 @@ mod font;
+ #[cfg(not(target_os = "emscripten"))]
+ mod font_bake;
+ mod icon;
++mod host;
+ mod input;
++#[cfg(feature = "libretro")]
++mod libretro;
+ #[cfg(not(target_os = "emscripten"))]
+ mod loveify;
+ mod msg;
+@@ -411,3 +414,10 @@ fn run_templates_cmd(cmd: TemplatesCmd) -> Result<()> {
+         TemplatesCmd::Clear => templates::clear_cache(&root),
+     }
+ }
++
++// The screenless raylib platform has no desktop joystick layer.
++#[cfg(feature = "libretro")]
++#[unsafe(no_mangle)]
++pub extern "C" fn glfwJoystickIsGamepad(_jid: i32) -> i32 {
++    0
++}
+diff --git a/src/save.rs b/src/save.rs
+index 2a40458..ce5a736 100644
+--- a/src/save.rs
++++ b/src/save.rs
+@@ -151,6 +151,9 @@ pub fn validate_game_id(id: &str) -> Result<(), String> {
+ #[cfg(not(target_os = "emscripten"))]
+ pub fn save_dir(game_id: &GameId) -> std::io::Result<PathBuf> {
+     use directories::ProjectDirs;
++    if let Some(saves) = crate::host::saves() {
++        return Ok(saves.join("Usagi").join(game_id.as_str()));
++    }
+     // ProjectDirs::from(qualifier, organization, application). Empty
+     // qualifier and organization keep the path short on macOS. We get
+     // `~/Library/Application Support/<game_id>` instead of
+diff --git a/src/session.rs b/src/session.rs
+index 8225ec3..6fcf357 100644
+--- a/src/session.rs
++++ b/src/session.rs
+@@ -646,7 +646,7 @@ fn read_config(lua: &Lua, vfs: Option<&dyn VirtualFs>, last_error: &mut Option<S
+ /// resources (`rt`, `sprites`) must come before `rl`. Otherwise `rl`'s
+ /// `Drop` calls `CloseWindow` first, killing the GL context, and the
+ /// subsequent texture unloads segfault.
+-struct Session {
++pub struct Session {
+     // GPU resources: dropped first, while the GL context is still alive.
+     rt: RenderTexture2D,
+     sprites: SpriteSheet,
+@@ -830,7 +830,7 @@ struct Session {
+ }
+ 
+ impl Session {
+-    fn new(vfs: Rc<dyn VirtualFs>, dev: bool) -> crate::Result<Self> {
++    pub fn new(vfs: Rc<dyn VirtualFs>, dev: bool) -> crate::Result<Self> {
+         // Log the engine version once at boot so user-submitted bug
+         // reports (console / terminal) carry the version stamp without
+         // the user having to remember `usagi --version`. Same string
+@@ -914,7 +914,8 @@ impl Session {
+         // Placeholder backing-store size (also what web keeps, upscaled by
+         // the shell's CSS). Native re-sizes the window to a display-relative
+         // integer scale after the window exists; see below.
+-        let win_scale = 2.0;
++        // A host scales the picture itself, so it gets the game's own size.
++        let win_scale = if crate::host::active() { 1.0 } else { 2.0 };
+ 
+         // `.resizable()` is desktop-only: on emscripten
+         // they fight the JS shell's CSS scaling. `.resizable()` makes
+@@ -996,8 +997,11 @@ impl Session {
+         // (60 Hz on most monitors). Don't call `set_target_fps`: raylib's
+         // implementation uses `emscripten_sleep` for the pacing wait,
+         // which requires ASYNCIFY (we deliberately don't link with it).
++        // A host that embeds the engine paces frames itself.
+         #[cfg(not(target_os = "emscripten"))]
+-        rl.set_target_fps(60);
++        if !crate::host::active() {
++            rl.set_target_fps(60);
++        }
+         // Don't let resizing shrink the window below the game's native
+         // resolution: smaller than that and `pixel_perfect` falls below 1×.
+         #[cfg(not(target_os = "emscripten"))]
+@@ -1066,10 +1070,14 @@ impl Session {
+         // registered against an `Rc<RefCell<MusicLibrary>>` that the
+         // session also holds, so user calls flow through the same
+         // library that the engine drives every frame.
+-        let audio: Option<&'static RaylibAudio> = RaylibAudio::init_audio_device()
+-            .map_err(|e| crate::msg::err!("audio init failed: {}", e))
+-            .ok()
+-            .map(|a| &*Box::leak(Box::new(a)));
++        let audio: Option<&'static RaylibAudio> = host_audio().or_else(|| {
++            let audio = RaylibAudio::init_audio_device()
++                .map_err(|e| crate::msg::err!("audio init failed: {}", e))
++                .ok()
++                .map(|a| &*Box::leak(Box::new(a)));
++            keep_host_audio(audio);
++            audio
++        });
+ 
+         // Per-channel volumes are applied to the libraries below.
+         // Master volume stays at raylib's default (1.0) so the channel
+@@ -1173,9 +1181,20 @@ impl Session {
+         })
+     }
+ 
++    /// The game's own picture size.
++    pub fn resolution(&self) -> (u32, u32) {
++        let res = self.config.resolution;
++        (res.w as u32, res.h as u32)
++    }
++
++    /// The last finished frame, as raylib reads it back from the screen.
++    pub fn screen(&mut self) -> sola_raylib::prelude::Image {
++        self.rl.load_image_from_screen(&self.thread)
++    }
++
+     /// Runs a single frame. Returns false when the user has closed the
+     /// window (only meaningful on native — browsers handle close themselves).
+-    fn frame(&mut self) -> bool {
++    pub fn frame(&mut self) -> bool {
+         if self.rl.window_should_close() || self.should_quit || self.lua_quit_requested.get() {
+             return false;
+         }
+@@ -1192,7 +1211,11 @@ impl Session {
+         self.apply_lua_fullscreen_request();
+         self.handle_global_shortcuts();
+ 
+-        let dt = self.rl.get_frame_time().min(MAX_FRAME_DT);
++        let dt = if crate::host::active() {
++            1.0 / 60.0
++        } else {
++            self.rl.get_frame_time().min(MAX_FRAME_DT)
++        };
+         if self.config.pause_menu {
+             let menu_labels = crate::menu_items::snapshot_labels(&self.menu_items);
+             let pause_action = self.pause.update(
+@@ -1269,6 +1292,9 @@ impl Session {
+                 prior_pad: prior_state.last_pad(),
+             },
+         );
++        if crate::host::active() {
++            sampled.merge_host(crate::host::down(), prior_state);
++        }
+         // Refresh the swallow mask while the menu is up or just
+         // closed; otherwise drain it as the player releases each
+         // suppressed input. Apply before storing so user Lua never
+@@ -3037,3 +3063,24 @@ mod tests {
+         assert_eq!(lua.globals().get::<f32>("W").unwrap(), 400.0);
+     }
+ }
++
++/// Under a host the process outlives the game: the next game started in
++/// it finds the sound device already open, and takes the same one.
++static HOST_AUDIO: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
++
++fn host_audio() -> Option<&'static RaylibAudio> {
++    let at = HOST_AUDIO.load(std::sync::atomic::Ordering::Acquire);
++    if at == 0 || !crate::host::active() {
++        return None;
++    }
++    Some(unsafe { &*(at as *const RaylibAudio) })
++}
++
++fn keep_host_audio(audio: Option<&'static RaylibAudio>) {
++    if let (true, Some(audio)) = (crate::host::active(), audio) {
++        HOST_AUDIO.store(
++            audio as *const RaylibAudio as usize,
++            std::sync::atomic::Ordering::Release,
++        );
++    }
++}

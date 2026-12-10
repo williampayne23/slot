@@ -8,27 +8,31 @@ pub enum Platform {
     Gbc,
     Gbav,
     Pico8,
+    /// Games written in Lua for the Usagi engine: a folder with a `main.lua`.
+    Usagi,
     #[cfg(feature = "nds")]
     Nds,
 }
 
 impl Platform {
     #[cfg(not(feature = "nds"))]
-    pub const ALL: [Platform; 5] = [
+    pub const ALL: [Platform; 6] = [
         Platform::Gba,
         Platform::Gbav,
         Platform::Gbc,
         Platform::Gb,
         Platform::Pico8,
+        Platform::Usagi,
     ];
     #[cfg(feature = "nds")]
-    pub const ALL: [Platform; 6] = [
+    pub const ALL: [Platform; 7] = [
         Platform::Nds,
         Platform::Gba,
         Platform::Gbav,
         Platform::Gbc,
         Platform::Gb,
         Platform::Pico8,
+        Platform::Usagi,
     ];
 
     pub fn name(self) -> &'static str {
@@ -38,6 +42,7 @@ impl Platform {
             Platform::Gbc => "Game Boy Color",
             Platform::Gbav => "Game Boy Advance Video",
             Platform::Pico8 => "PICO-8",
+            Platform::Usagi => "Usagi",
             #[cfg(feature = "nds")]
             Platform::Nds => "Nintendo DS",
         }
@@ -50,6 +55,7 @@ impl Platform {
             Platform::Gbc => "GBC",
             Platform::Gbav => "GBAV",
             Platform::Pico8 => "PICO8",
+            Platform::Usagi => "USAGI",
             #[cfg(feature = "nds")]
             Platform::Nds => "NDS",
         }
@@ -67,6 +73,7 @@ impl Platform {
             Platform::Gba | Platform::Gbav => &["gba"],
             Platform::Gb | Platform::Gbc => &["gb", "gbc"],
             Platform::Pico8 => &["p8", "png"],
+            Platform::Usagi => &["usagi"],
             #[cfg(feature = "nds")]
             Platform::Nds => &["nds"],
         }
@@ -77,6 +84,7 @@ impl Platform {
             Platform::Gba | Platform::Gbav => (240, 160),
             Platform::Gb | Platform::Gbc => (160, 144),
             Platform::Pico8 => (128, 128),
+            Platform::Usagi => (240, 160),
             #[cfg(feature = "nds")]
             Platform::Nds => (256, 192),
         }
@@ -98,4 +106,13 @@ impl Platform {
                     .any(|k| ext.eq_ignore_ascii_case(k))
             })
     }
+
+    /// The file a game kept as a folder is started from, if `dir` is one.
+    pub fn folder_game(self, dir: &Path) -> Option<std::path::PathBuf> {
+        let main = dir.join(USAGI_MAIN);
+        (self == Platform::Usagi && main.is_file()).then_some(main)
+    }
 }
+
+/// The script an Usagi game's folder is started from.
+pub const USAGI_MAIN: &str = "main.lua";

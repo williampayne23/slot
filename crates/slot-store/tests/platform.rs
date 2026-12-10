@@ -4,7 +4,7 @@ use slot_store::Platform;
 #[test]
 fn every_platform_has_a_directory() {
     let names: Vec<&str> = Platform::ALL.iter().map(|p| p.dir_name()).collect();
-    assert_eq!(names, vec!["GBA", "GBAV", "GBC", "GB", "PICO8"]);
+    assert_eq!(names, vec!["GBA", "GBAV", "GBC", "GB", "PICO8", "USAGI"]);
 }
 
 #[cfg(not(feature = "nds"))]
@@ -17,7 +17,8 @@ fn every_platform_is_a_shelf_of_its_own() {
             Platform::Gbav,
             Platform::Gbc,
             Platform::Gb,
-            Platform::Pico8
+            Platform::Pico8,
+            Platform::Usagi
         ]
     );
     for (i, p) in Platform::ALL.iter().enumerate() {
@@ -43,6 +44,9 @@ fn each_platform_takes_only_its_own_extensions() {
     assert!(!Platform::Pico8.accepts(std::path::Path::new("celeste.png")));
     assert!(!Platform::Pico8.accepts(std::path::Path::new("Tetris.gb")));
     assert!(!Platform::Gb.accepts(std::path::Path::new("celeste.p8")));
+    assert!(Platform::Usagi.accepts(std::path::Path::new("Snake.usagi")));
+    assert!(!Platform::Usagi.accepts(std::path::Path::new("main.lua")));
+    assert!(!Platform::Pico8.accepts(std::path::Path::new("Snake.usagi")));
 }
 
 #[test]
