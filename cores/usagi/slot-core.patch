@@ -41,6 +41,22 @@ index 2f93135..9831bd4 100644
      if let Some(dirs) = directories::UserDirs::new()
          && let Some(dl) = dirs.download_dir()
      {
+diff --git a/src/effect.rs b/src/effect.rs
+index 1f117c2..e70e7b3 100644
+--- a/src/effect.rs
++++ b/src/effect.rs
+@@ -67,6 +67,11 @@ impl Effects {
+         }
+     }
+ 
++    /// Whether a shake is still running.
++    pub fn shaking(&self) -> bool {
++        self.shake_left > 0.0 && self.shake_total > 0.0
++    }
++
+     /// (dx, dy) offset in *game pixels* applied to the RT-to-screen
+     /// blit. Magnitude decays linearly to zero over the shake's
+     /// duration; angle is randomized every call.
 diff --git a/src/host.rs b/src/host.rs
 new file mode 100644
 index 0000000..73a7e85
@@ -109,10 +125,10 @@ index 1235de0..3f23378 100644
              .checked_sub(1)
 diff --git a/src/libretro.rs b/src/libretro.rs
 new file mode 100644
-index 0000000..cc7158b
+index 0000000..b49cf57
 --- /dev/null
 +++ b/src/libretro.rs
-@@ -0,0 +1,388 @@
+@@ -0,0 +1,400 @@
 +//! The engine as a libretro core: the frontend loads a project's
 +//! `main.lua`, runs one frame per `retro_run`, and gets the picture as
 +//! XRGB8888 at the game's own size.
@@ -440,23 +456,35 @@ index 0000000..cc7158b
 +            return;
 +        };
 +        session.frame();
-+        let image = session.screen();
++        let Some(image) = session.screen() else {
++            return;
++        };
 +        let (w, h) = (image.width as usize, image.height as usize);
 +        if image.data.is_null() || w == 0 || h == 0 {
 +            return;
 +        }
-+        // raylib reads the screen back bottom row first. A frontend with a
-+        // fixed screen gets the picture scaled down to fit it, by nearest
-+        // pixel, so nothing is cropped.
++        // The software renderer hands a picture back bottom row first and
++        // blue first.
 +        let rgba = unsafe { std::slice::from_raw_parts(image.data as *const u8, w * h * 4) };
++        let (red, blue) = (2, 0);
 +        let (ow, oh) = fit(w, h);
 +        frame.clear();
 +        frame.reserve(ow * oh);
-+        for y in 0..oh {
-+            let row = (h - 1 - y * h / oh) * w;
-+            for x in 0..ow {
-+                let p = &rgba[(row + x * w / ow) * 4..][..3];
-+                frame.push((p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32);
++        if (ow, oh) == (w, h) {
++            for row in rgba.chunks_exact(w * 4).rev() {
++                frame.extend(row.chunks_exact(4).map(|p| {
++                    (p[red] as u32) << 16 | (p[1] as u32) << 8 | p[blue] as u32
++                }));
++            }
++        } else {
++            // A frontend with a fixed screen gets a larger picture scaled
++            // down to fit it, by nearest pixel, so nothing is cropped.
++            for y in 0..oh {
++                let row = (h - 1 - y * h / oh) * w;
++                for x in 0..ow {
++                    let p = &rgba[(row + x * w / ow) * 4..][..3];
++                    frame.push((p[red] as u32) << 16 | (p[1] as u32) << 8 | p[blue] as u32);
++                }
 +            }
 +        }
 +        if let Some(video) = video {
@@ -542,10 +570,10 @@ index 2a40458..ce5a736 100644
      // qualifier and organization keep the path short on macOS. We get
      // `~/Library/Application Support/<game_id>` instead of
 diff --git a/src/session.rs b/src/session.rs
-index 8225ec3..6fcf357 100644
+index 8225ec3..02e1962 100644
 --- a/src/session.rs
 +++ b/src/session.rs
-@@ -646,7 +646,7 @@ fn read_config(lua: &Lua, vfs: Option<&dyn VirtualFs>, last_error: &mut Option<S
+@@ -646,9 +646,11 @@ fn read_config(lua: &Lua, vfs: Option<&dyn VirtualFs>, last_error: &mut Option<S
  /// resources (`rt`, `sprites`) must come before `rl`. Otherwise `rl`'s
  /// `Drop` calls `CloseWindow` first, killing the GL context, and the
  /// subsequent texture unloads segfault.
@@ -553,8 +581,12 @@ index 8225ec3..6fcf357 100644
 +pub struct Session {
      // GPU resources: dropped first, while the GL context is still alive.
      rt: RenderTexture2D,
++    /// The last frame skipped the window; see `frame`.
++    direct: bool,
      sprites: SpriteSheet,
-@@ -830,7 +830,7 @@ struct Session {
+     /// Owns the active post-process `Shader` (a GPU resource) so its
+     /// `Drop` (UnloadShader) runs while the GL context is still alive.
+@@ -830,7 +832,7 @@ struct Session {
  }
  
  impl Session {
@@ -563,7 +595,7 @@ index 8225ec3..6fcf357 100644
          // Log the engine version once at boot so user-submitted bug
          // reports (console / terminal) carry the version stamp without
          // the user having to remember `usagi --version`. Same string
-@@ -914,7 +914,8 @@ impl Session {
+@@ -914,7 +916,8 @@ impl Session {
          // Placeholder backing-store size (also what web keeps, upscaled by
          // the shell's CSS). Native re-sizes the window to a display-relative
          // integer scale after the window exists; see below.
@@ -573,7 +605,7 @@ index 8225ec3..6fcf357 100644
  
          // `.resizable()` is desktop-only: on emscripten
          // they fight the JS shell's CSS scaling. `.resizable()` makes
-@@ -996,8 +997,11 @@ impl Session {
+@@ -996,8 +999,11 @@ impl Session {
          // (60 Hz on most monitors). Don't call `set_target_fps`: raylib's
          // implementation uses `emscripten_sleep` for the pacing wait,
          // which requires ASYNCIFY (we deliberately don't link with it).
@@ -586,7 +618,7 @@ index 8225ec3..6fcf357 100644
          // Don't let resizing shrink the window below the game's native
          // resolution: smaller than that and `pixel_perfect` falls below 1×.
          #[cfg(not(target_os = "emscripten"))]
-@@ -1066,10 +1070,14 @@ impl Session {
+@@ -1066,10 +1072,14 @@ impl Session {
          // registered against an `Rc<RefCell<MusicLibrary>>` that the
          // session also holds, so user calls flow through the same
          // library that the engine drives every frame.
@@ -605,7 +637,15 @@ index 8225ec3..6fcf357 100644
  
          // Per-channel volumes are applied to the libraries below.
          // Master volume stays at raylib's default (1.0) so the channel
-@@ -1173,9 +1181,20 @@ impl Session {
+@@ -1120,6 +1130,7 @@ impl Session {
+ 
+         Ok(Self {
+             rt,
++            direct: false,
+             sprites,
+             font,
+             user_font,
+@@ -1173,9 +1184,41 @@ impl Session {
          })
      }
  
@@ -616,8 +656,29 @@ index 8225ec3..6fcf357 100644
 +    }
 +
 +    /// The last finished frame, as raylib reads it back from the screen.
-+    pub fn screen(&mut self) -> sola_raylib::prelude::Image {
-+        self.rl.load_image_from_screen(&self.thread)
++    pub fn screen(&mut self) -> Option<sola_raylib::prelude::Image> {
++        if self.direct {
++            // The software renderer cannot read a texture back, but it
++            // reads whichever target is being drawn to.
++            let (w, h) = (self.rt.texture.width, self.rt.texture.height);
++            let image = unsafe {
++                sola_raylib::ffi::BeginTextureMode(*self.rt.as_ref());
++                let data = sola_raylib::ffi::rlReadScreenPixels(w, h);
++                sola_raylib::ffi::EndTextureMode();
++                (!data.is_null()).then(|| {
++                    sola_raylib::prelude::Image::from_raw(sola_raylib::ffi::Image {
++                        data: data.cast(),
++                        width: w,
++                        height: h,
++                        mipmaps: 1,
++                        format: sola_raylib::ffi::PixelFormat::PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
++                            as i32,
++                    })
++                })
++            };
++            return image;
++        }
++        Some(self.rl.load_image_from_screen(&self.thread))
 +    }
 +
      /// Runs a single frame. Returns false when the user has closed the
@@ -627,7 +688,7 @@ index 8225ec3..6fcf357 100644
          if self.rl.window_should_close() || self.should_quit || self.lua_quit_requested.get() {
              return false;
          }
-@@ -1192,7 +1211,11 @@ impl Session {
+@@ -1192,7 +1235,11 @@ impl Session {
          self.apply_lua_fullscreen_request();
          self.handle_global_shortcuts();
  
@@ -640,7 +701,7 @@ index 8225ec3..6fcf357 100644
          if self.config.pause_menu {
              let menu_labels = crate::menu_items::snapshot_labels(&self.menu_items);
              let pause_action = self.pause.update(
-@@ -1269,6 +1292,9 @@ impl Session {
+@@ -1269,6 +1316,9 @@ impl Session {
                  prior_pad: prior_state.last_pad(),
              },
          );
@@ -650,7 +711,25 @@ index 8225ec3..6fcf357 100644
          // Refresh the swallow mask while the menu is up or just
          // closed; otherwise drain it as the player releases each
          // suppressed input. Apply before storing so user Lua never
-@@ -3037,3 +3063,24 @@ mod tests {
+@@ -1340,7 +1390,16 @@ impl Session {
+             self.screen_pixels = crate::pixels::Pixels::from_render_texture(&self.rt);
+         }
+ 
+-        self.blit_and_overlay(screen_w, screen_h);
++        // A host takes the picture itself. When nothing is drawn over or
++        // around the game's picture, it reads the render target, which
++        // saves redrawing the whole screen to a window nobody sees.
++        self.direct = crate::host::active()
++            && self.last_error.is_none()
++            && !self.effects.borrow().shaking()
++            && self.shader.borrow_mut().active_shader_mut().is_none();
++        if !self.direct {
++            self.blit_and_overlay(screen_w, screen_h);
++        }
+         // Cheap when USAGI_VERBOSE is off: the sampler short-circuits
+         // before touching mlua's allocator. Passing `&self.lua` rather
+         // than a pre-fetched `used_memory()` keeps the off-path at a
+@@ -3037,3 +3096,24 @@ mod tests {
          assert_eq!(lua.globals().get::<f32>("W").unwrap(), 400.0);
      }
  }

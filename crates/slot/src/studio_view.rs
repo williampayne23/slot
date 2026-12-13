@@ -710,6 +710,12 @@ pub fn well_of(cart: &slot_store::Cart) -> [u32; 4] {
             slot_ui::GB_LABEL_W,
             slot_ui::GB_LABEL_H,
         ],
+        Some(slot_ui::GbShell::Disk) => [
+            slot_ui::DISK_LABEL_X,
+            slot_ui::DISK_LABEL_Y,
+            slot_ui::DISK_LABEL_W,
+            slot_ui::DISK_LABEL_H,
+        ],
         Some(slot_ui::GbShell::Pico) => [
             slot_ui::PICO_LABEL_X,
             slot_ui::PICO_LABEL_Y,

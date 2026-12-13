@@ -65,6 +65,17 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// A game kept as a folder, if `cart` is one: the folder, which is named for the game.
+fn folder_of(cart: &Cart) -> Option<&Path> {
+    let dir = cart.rom.parent()?;
+    cart.platform.folder_game(dir).map(|_| dir)
+}
+
+/// What the game is called in its platform's folder: its file, or the folder it is kept as.
+fn on_card(cart: &Cart) -> String {
+    file_name(folder_of(cart).unwrap_or(&cart.rom))
+}
+
 fn stem_of(name: &str) -> String {
     Path::new(name)
         .file_stem()
@@ -179,7 +190,7 @@ fn carts(root: &Path, platform: Platform) -> Vec<Cart> {
 
 fn row(root: &Path, index: &Index, cart: &Cart, id: usize) -> Value {
     let tag = cart.platform.dir_name();
-    let rom = file_name(&cart.rom);
+    let rom = on_card(cart);
     json!({
         "id": id,
         "rom": rom,
@@ -297,7 +308,8 @@ pub fn games(root: &Path, mut req: Request) -> Reply {
             if req.query.get("file").is_some_and(|f| *f != name) {
                 return Reply::error(404, "not found");
             }
-            match at(root, &["Games", platform.dir_name(), &name]) {
+            match at(root, &["Games", platform.dir_name(), &on_card(cart)]) {
+                Ok(p) if p.is_dir() => Reply::file(p.join(&name)),
                 Ok(p) => Reply::file(p),
                 Err(r) => refused(r),
             }
@@ -407,7 +419,7 @@ fn companions(root: &Path, index: &Index, cart: &Cart) -> Result<Vec<PathBuf>, R
 fn delete(root: &Path, index: &Index, cart: &Cart, req: &Request) -> Reply {
     let tag = cart.platform.dir_name();
     let purge = req.query.get("purge").map(String::as_str) == Some("true");
-    let rom_name = file_name(&cart.rom);
+    let rom_name = on_card(cart);
     match req.query.get("rom") {
         Some(rom) if *rom != rom_name => {
             return Reply::error(409, "the game at that id has changed")
@@ -427,7 +439,11 @@ fn delete(root: &Path, index: &Index, cart: &Cart, req: &Request) -> Reply {
     } else {
         Vec::new()
     };
-    if fs::remove_file(&rom).is_err() {
+    let removed = match rom.is_dir() {
+        true => fs::remove_dir_all(&rom),
+        false => fs::remove_file(&rom),
+    };
+    if removed.is_err() {
         return Reply::error(500, "delete failed");
     }
     forget_gift(root, cart.platform, &cart.stem, None);
@@ -460,7 +476,7 @@ fn new_rom_name(cart: &Cart, name: &str) -> Result<String, Refused> {
     if name.starts_with('.') {
         return Err(Refused::new(400, format!("{name:?} starts with a dot")));
     }
-    if cart.platform.accepts(Path::new(name)) {
+    if folder_of(cart).is_some() || cart.platform.accepts(Path::new(name)) {
         return Ok(name.to_string());
     }
     let ext = cart
@@ -553,7 +569,7 @@ fn rename(root: &Path, index: &Index, cart: &Cart, name: &str) -> Result<(), Ref
     if new_stem.is_empty() {
         return Err(Refused::new(400, "empty file name"));
     }
-    let rom_name = file_name(&cart.rom);
+    let rom_name = on_card(cart);
     if new_rom == rom_name {
         return Ok(());
     }

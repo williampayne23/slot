@@ -13,6 +13,7 @@ const MANUAL: [&[u8]; crate::app::MANUAL_SPREADS] = [
     include_bytes!("../assets/manual/7.png"),
     include_bytes!("../assets/manual/8.png"),
     include_bytes!("../assets/manual/9.png"),
+    include_bytes!("../assets/manual/10.png"),
 ];
 use crate::screen::Screen;
 use crate::shot_loader::{ShotLoader, Want};
@@ -807,6 +808,13 @@ impl Frontend {
         self.session
             .app_mut()
             .set_pico_cart_faces(pico_shadow, pico_backing);
+        let disk = gb_cart_shadow(GbShell::Disk);
+        let disk_shadow = compositor.create_texture(disk.w, disk.h, &disk.rgba);
+        let disk = slot_ui::cart_backing(Some(GbShell::Disk));
+        let disk_backing = compositor.create_texture(disk.w, disk.h, &disk.rgba);
+        self.session
+            .app_mut()
+            .set_disk_cart_faces(disk_shadow, disk_backing);
         let [bin_back, bin_front] = slot_ui::bin_faces();
         let bin_back = compositor.create_texture(bin_back.w, bin_back.h, &bin_back.rgba);
         let bin_front = compositor.create_texture(bin_front.w, bin_front.h, &bin_front.rgba);

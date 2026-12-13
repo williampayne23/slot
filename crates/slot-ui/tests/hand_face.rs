@@ -51,6 +51,12 @@ fn rect(c: &Cart) -> (u32, u32, u32, u32) {
             slot_ui::PICO_LABEL_W,
             slot_ui::PICO_LABEL_H,
         ),
+        Some(GbShell::Disk) => (
+            slot_ui::DISK_LABEL_X,
+            slot_ui::DISK_LABEL_Y,
+            slot_ui::DISK_LABEL_W,
+            slot_ui::DISK_LABEL_H,
+        ),
         Some(GbShell::Notched) => (
             slot_ui::GB_LABEL_X,
             slot_ui::GB_LABEL_Y,

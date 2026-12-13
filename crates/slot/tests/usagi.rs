@@ -247,3 +247,120 @@ fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     }
     out
 }
+
+#[test]
+fn red_comes_out_red_and_blue_comes_out_blue() {
+    let path = dylib();
+    if !path.exists() {
+        eprintln!("no Usagi dylib on this host, skipping");
+        return;
+    }
+    let _g = common::core_lock();
+    for (colour, at) in [("COLOR_RED", 2), ("COLOR_BLUE", 0)] {
+        let dir = tempfile::tempdir().unwrap();
+        let rom = dir.path().join("main.lua");
+        std::fs::write(
+            &rom,
+            format!("-- game_width = 240\n-- game_height = 160\nfunction _update(dt) end\nfunction _draw() gfx.clear(gfx.{colour}) end\n"),
+        )
+        .unwrap();
+        let mut core = slot_retro::LibretroCore::open(&path).expect("open usagi");
+        core.load(&rom).expect("load game");
+        for _ in 0..3 {
+            core.run_frame(ButtonMask::default());
+        }
+        // slot keeps a pixel as blue, green, red, spare.
+        let px = &core.video_xrgb8888()[..4];
+        let other = 2 - at;
+        assert!(
+            px[at] > 200 && px[other] < 120,
+            "{colour} came out as {px:?}"
+        );
+    }
+}
+
+#[test]
+fn a_game_that_breaks_still_shows_its_error_on_screen() {
+    let path = dylib();
+    if !path.exists() {
+        eprintln!("no Usagi dylib on this host, skipping");
+        return;
+    }
+    let _g = common::core_lock();
+    let dir = tempfile::tempdir().unwrap();
+    let rom = dir.path().join("main.lua");
+    std::fs::write(
+        &rom,
+        "-- game_width = 240\n-- game_height = 160\nfunction _update(dt) local t = nil; t.x = 1 end\nfunction _draw() gfx.clear(gfx.COLOR_BLACK) end\n",
+    )
+    .unwrap();
+    let mut core = slot_retro::LibretroCore::open(&path).expect("open usagi");
+    core.load(&rom).expect("load game");
+    for _ in 0..5 {
+        core.run_frame(ButtonMask::default());
+    }
+    let lit = core
+        .video_xrgb8888()
+        .chunks_exact(4)
+        .filter(|p| p[..3].iter().any(|b| *b > 120))
+        .count();
+    assert!(
+        lit > 50,
+        "the error text is drawn over the picture: {lit} lit"
+    );
+}
+
+#[test]
+fn a_usagi_game_is_a_floppy_disk_with_its_name_on_and_not_a_pico8_cart() {
+    use slot_store::{Cart, Platform};
+    let cart = |platform, stem: &str| Cart {
+        platform,
+        stem: stem.into(),
+        rom: format!("Games/X/{stem}/main.lua").into(),
+        label: None,
+        code: String::new(),
+        shell: None,
+        title: String::new(),
+        tags: Vec::new(),
+    };
+    let disk = cart(Platform::Usagi, "Star Catcher");
+    assert_eq!(slot_ui::gb_shell_of(&disk), Some(slot_ui::GbShell::Disk));
+    assert_eq!(
+        slot_ui::gb_shell_of(&cart(Platform::Pico8, "Celeste")),
+        Some(slot_ui::GbShell::Pico)
+    );
+    let face = slot_ui::cart_face(&disk);
+    let at = |x: u32, y: u32| {
+        let i = ((y * face.w + x) * 4) as usize;
+        [
+            face.rgba[i],
+            face.rgba[i + 1],
+            face.rgba[i + 2],
+            face.rgba[i + 3],
+        ]
+    };
+    assert_eq!(at(face.w - 8, 20)[3], 0, "the top right corner is cut off");
+    let metal = at(100, 60);
+    assert!(
+        metal[0] > 150 && metal[0].abs_diff(metal[1]) < 12,
+        "the shutter stays metal whatever the plastic: {metal:?}"
+    );
+    let (x, y, w, h) = (
+        slot_ui::DISK_LABEL_X,
+        slot_ui::DISK_LABEL_Y,
+        slot_ui::DISK_LABEL_W,
+        slot_ui::DISK_LABEL_H,
+    );
+    let ink = (y + 24..y + h)
+        .flat_map(|yy| (x..x + w).map(move |xx| (xx, yy)))
+        .filter(|&(xx, yy)| at(xx, yy)[..3].iter().all(|c| *c < 90))
+        .count();
+    assert!(
+        ink > 300,
+        "the name is written on the label: {ink} dark pixels"
+    );
+    assert_ne!(
+        slot_ui::cart_face(&cart(Platform::Usagi, "Critter Chase")).rgba,
+        face.rgba
+    );
+}

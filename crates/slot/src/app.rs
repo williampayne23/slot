@@ -682,7 +682,7 @@ const UPDATE_HOLD_MS: Millis = 300;
 const UPDATE_SWAP_PAUSE_MS: Millis = 1000;
 const UPDATE_BLINK_MS: Millis = 400;
 
-pub const MANUAL_SPREADS: usize = 9;
+pub const MANUAL_SPREADS: usize = 10;
 const MANUAL_W: f32 = 720.0;
 const MANUAL_TURN_MS: Millis = 520;
 const MANUAL_STRIPS: usize = 18;
@@ -984,6 +984,11 @@ pub struct App {
     studio_applied: bool,
     studio: Option<crate::studio::Studio>,
     server: Option<ServerSession>,
+    /// A game the web page started is in the slot, so the server's screen is out of the way
+    /// until the game comes out again.
+    server_play: bool,
+    /// The game the page asked for, until it is in the slot.
+    play_wanted: Option<String>,
     server_net: ServerNet,
     print_cues: Vec<Cue>,
     rescanned: bool,
@@ -1221,6 +1226,8 @@ impl App {
             studio_applied: false,
             studio: None,
             server: None,
+            server_play: false,
+            play_wanted: None,
             server_net: ServerNet::default(),
             print_cues: Vec::new(),
             rescanned: false,
@@ -3679,6 +3686,13 @@ impl App {
         });
     }
 
+    pub fn set_disk_cart_faces(&mut self, shadow: TexId, backing: TexId) {
+        for (_, shelf) in &mut self.shelves {
+            shelf.set_gb_shadow(GbShell::Disk, shadow);
+            shelf.set_gb_backing(GbShell::Disk, backing);
+        }
+    }
+
     pub fn set_pico_cart_faces(&mut self, shadow: TexId, backing: TexId) {
         for (_, shelf) in &mut self.shelves {
             shelf.set_gb_shadow(GbShell::Pico, shadow);
@@ -5712,7 +5726,7 @@ impl App {
         );
         let adjusts = self.fetch_art.is_some()
             || self.studio.is_some()
-            || (self.server.is_some() && server_adjusts);
+            || (self.server_shown() && server_adjusts);
         if adjusts && self.adjust(action) {
             return;
         }
@@ -5722,7 +5736,7 @@ impl App {
         if self.studio.is_some() {
             return self.studio_input(action);
         }
-        if self.server.is_some() {
+        if self.server_shown() {
             return self.server_input(action);
         }
         if self.update.is_some() {
@@ -13598,8 +13612,10 @@ impl App {
         server.poll(now);
         self.print_cues.extend(server.cues(now));
         if !server.finished(now) {
-            return;
+            return self.step_play();
         }
+        self.server_play = false;
+        self.play_wanted = None;
         let failed = server.failed();
         let hurried = server.hurried();
         let rescan = server.take_rescan();
@@ -13627,6 +13643,75 @@ impl App {
         self.persist();
         if failed {
             self.set_update(Some(UpdateState::Notice(NetNotice::ServerFailed)));
+        }
+    }
+
+    /// Whether the server has the screen and the buttons. It does not while a game the page
+    /// started is being played.
+    fn server_shown(&self) -> bool {
+        self.server.is_some() && !self.server_play
+    }
+
+    /// Does what the web page asked: puts a game kept as a folder in the slot, or takes it
+    /// out. The page may have made or changed the game since the shelves were stocked, so the
+    /// card is read again first.
+    fn step_play(&mut self) {
+        use crate::server::Ask;
+        let asked = self.server.as_ref().and_then(|s| s.desk().take());
+        match asked {
+            Some(Ask::Run(game)) => {
+                let carts = self.root.as_deref().map(slot_store::scan);
+                if let Some(Ok(carts)) = carts {
+                    self.adopt_rescan(carts);
+                }
+                self.play_wanted = Some(game);
+                self.server_play = true;
+            }
+            Some(Ask::Stop) => {
+                self.play_wanted = None;
+                if matches!(self.phase, Phase::Playing { .. }) {
+                    self.eject();
+                }
+            }
+            None => {}
+        }
+        let Some(game) = self.play_wanted.clone() else {
+            if self.server_play && self.on_shelf() {
+                self.server_play = false;
+                if let Some(server) = &self.server {
+                    server.desk().running(None);
+                }
+            }
+            return;
+        };
+        match self.phase {
+            Phase::Playing { .. } => self.eject(),
+            // The server is opened from the menu, which is still up underneath it.
+            Phase::QuickMenu { .. } => self.phase = Phase::Shelf,
+            Phase::Shelf => {
+                self.play_wanted = None;
+                let found = self
+                    .shelves
+                    .iter()
+                    .enumerate()
+                    .find_map(|(at, (rack, shelf))| {
+                        let index = shelf.carts.iter().position(|c| c.stem == game)?;
+                        (rack.platform() == Some(Platform::Usagi)).then_some((at, index))
+                    });
+                if let Some((shelf, index)) = found {
+                    self.sit(crate::editing::Seat { shelf, index });
+                    self.insert(true);
+                }
+                let started = matches!(self.phase, Phase::Inserting { .. });
+                if let Some(server) = &self.server {
+                    match started {
+                        true => server.desk().running(Some(&game)),
+                        false => server.desk().failed("slot could not start that game"),
+                    }
+                }
+                self.server_play = started;
+            }
+            _ => {}
         }
     }
 
@@ -13708,6 +13793,7 @@ impl App {
     fn server_frame(&self) -> Option<(PrintFrame, PrintTextures)> {
         match self.shutting_down() {
             true => None,
+            false if self.server_play => None,
             false => self.server.as_ref()?.frame(self.now()),
         }
     }

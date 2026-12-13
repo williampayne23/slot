@@ -62,7 +62,7 @@ fn library(root: &Path) {
 }
 
 #[test]
-fn tags_are_the_four_platforms() {
+fn tags_are_every_platform() {
     let (_d, server) = start();
     let (status, body) = call(server.port(), "GET", "/api/tags", b"");
     assert_eq!(status, 200, "{body}");
@@ -74,7 +74,7 @@ fn tags_are_the_four_platforms() {
         .map(|t| t.as_str().unwrap().to_string())
         .collect();
     tags.sort();
-    assert_eq!(tags, ["GB", "GBA", "GBAV", "GBC"]);
+    assert_eq!(tags, ["GB", "GBA", "GBAV", "GBC", "PICO8", "USAGI"]);
     server.stop();
 }
 
@@ -735,5 +735,54 @@ fn gamebit_does_not_serve_ds_games() {
     put(d.path(), "Games/NDS/Mario Kart DS.nds", b"ds-rom");
     let (status, body) = call(server.port(), "GET", "/api/games/NDS", b"");
     assert_ne!(status, 200, "{body}");
+    server.stop();
+}
+
+#[test]
+fn a_game_kept_as_a_folder_lists_renames_and_deletes_as_one_game() {
+    let (d, server) = start();
+    let root = d.path();
+    put(
+        root,
+        "Games/USAGI/Star Catcher/main.lua",
+        b"function _draw() end\n",
+    );
+    put(root, "Games/USAGI/Star Catcher/sfx/catch.wav", b"RIFF");
+    put(
+        root,
+        "Games/USAGI/Other/main.lua",
+        b"function _draw() end\n",
+    );
+    let p = server.port();
+    let (status, body) = call(p, "GET", "/api/games/USAGI", b"");
+    assert_eq!(status, 200, "{body}");
+    let games = json(&body)["games"].clone();
+    let names: Vec<&str> = games
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["displayName"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Other", "Star Catcher"]);
+    assert_eq!(games[1]["rom"], "Star Catcher");
+
+    let (status, body) = call(p, "GET", "/api/games/USAGI/1/rom", b"");
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("_draw"), "{body}");
+
+    let (status, body) = call(
+        p,
+        "POST",
+        "/api/games/USAGI/1/rename?name=Sky%20Catcher",
+        b"",
+    );
+    assert_eq!(status, 200, "{body}");
+    assert!(root.join("Games/USAGI/Sky Catcher/sfx/catch.wav").is_file());
+    assert!(!root.join("Games/USAGI/Star Catcher").exists());
+
+    let (status, body) = call(p, "DELETE", "/api/games/USAGI/1?rom=Sky%20Catcher", b"");
+    assert_eq!(status, 200, "{body}");
+    assert!(!root.join("Games/USAGI/Sky Catcher").exists());
+    assert!(root.join("Games/USAGI/Other/main.lua").is_file());
     server.stop();
 }

@@ -8,6 +8,8 @@ use crate::plate::HINT_H;
 use crate::shelf::foot_y;
 
 pub const ALERT_PX: f32 = 44.0;
+/// How far round a floppy disk turns between the shelf and the slot, in degrees.
+const DISK_TURN: f32 = 180.0;
 
 pub const MOUTH_H: f32 = 58.0;
 const BAND_Y: f32 = OUT_H as f32 - MOUTH_H;
@@ -152,6 +154,7 @@ impl SlotChrome<'_> {
         let x = centre + (canvas.w / 2.0 - centre) * k - cw / 2.0;
         let y = foot0 + (seated_foot - foot0) * travel - ch;
         let cart_alpha = if seat >= 1.0 && !held { chrome } else { 1.0 };
+        let cart_draws = out.len();
         for tex in self.behind.into_iter().flatten() {
             out.push(Draw::Tex {
                 x,
@@ -187,6 +190,16 @@ impl SlotChrome<'_> {
                 }
             }
         });
+
+        if self.cart.platform == slot_store::Platform::Usagi {
+            // A floppy disk goes in shutter first: it turns over on its way down.
+            let half = k * k * (3.0 - 2.0 * k);
+            crate::shelf::turn_about(
+                &mut out[cart_draws..],
+                [x + cw / 2.0, y + ch / 2.0],
+                DISK_TURN * half,
+            );
+        }
 
         if let Some((tex, alpha)) = self.alert {
             let (w, h) = icon_box(ALERT_PX);

@@ -47,6 +47,10 @@ pub const GBC_LABEL_Y: u32 = 110;
 pub const GBC_LABEL_W: u32 = 223;
 pub const GBC_LABEL_H: u32 = 199;
 
+pub const DISK_LABEL_X: u32 = bitmaps::DISK_LABEL.0;
+pub const DISK_LABEL_Y: u32 = bitmaps::DISK_LABEL.1;
+pub const DISK_LABEL_W: u32 = bitmaps::DISK_LABEL.2;
+pub const DISK_LABEL_H: u32 = bitmaps::DISK_LABEL.3;
 pub const PICO_LABEL_X: u32 = bitmaps::PICO_LABEL.0;
 pub const PICO_LABEL_Y: u32 = bitmaps::PICO_LABEL.1;
 pub const PICO_LABEL_W: u32 = bitmaps::PICO_LABEL.2;
@@ -100,7 +104,8 @@ pub fn folder_gb_shell(cart: &Cart) -> Option<GbShell> {
             _ if cart.platform == Platform::Gbc => GbShell::Rounded,
             _ => GbShell::Notched,
         }),
-        Platform::Pico8 | Platform::Usagi => Some(GbShell::Pico),
+        Platform::Pico8 => Some(GbShell::Pico),
+        Platform::Usagi => Some(GbShell::Disk),
     }
 }
 
@@ -118,7 +123,8 @@ pub fn shelf_shape(cart: &Cart) -> (Option<GbShell>, bool) {
     let outline = cart.shell.map(|c| c.outline);
     let shape = match (cart.platform, outline) {
         (Platform::Gba | Platform::Gbav, _) => None,
-        (Platform::Pico8 | Platform::Usagi, _) => Some(GbShell::Pico),
+        (Platform::Pico8, _) => Some(GbShell::Pico),
+        (Platform::Usagi, _) => Some(GbShell::Disk),
         #[cfg(feature = "nds")]
         (Platform::Nds, _) => None,
         (_, Some(Outline::Notched)) => Some(GbShell::Notched),
@@ -145,7 +151,8 @@ pub fn gb_shell_of(cart: &Cart) -> Option<GbShell> {
                 Class::Original | Class::DualMode => GbShell::Notched,
             },
         }),
-        Platform::Pico8 | Platform::Usagi => Some(GbShell::Pico),
+        Platform::Pico8 => Some(GbShell::Pico),
+        Platform::Usagi => Some(GbShell::Disk),
     }
 }
 
@@ -191,17 +198,20 @@ fn spec(shape: Shape) -> Spec {
                 GbShell::Notched => (GB_LABEL_X, GB_LABEL_Y, GB_LABEL_W, GB_LABEL_H),
                 GbShell::Rounded => (GBC_LABEL_X, GBC_LABEL_Y, GBC_LABEL_W, GBC_LABEL_H),
                 GbShell::Pico => bitmaps::PICO_LABEL,
+                GbShell::Disk => bitmaps::DISK_LABEL,
             },
             mask: gb_cart_mask(shell),
             mould: match shell {
                 GbShell::Notched => Mould::Notched,
                 GbShell::Rounded => Mould::Rounded,
                 GbShell::Pico => Mould::Pico,
+                GbShell::Disk => Mould::Disk,
             },
             paint: match shell {
                 GbShell::Notched => bitmaps::gb_cart(),
                 GbShell::Rounded => bitmaps::gbc_cart(),
                 GbShell::Pico => bitmaps::pico_cart(),
+                GbShell::Disk => bitmaps::disk_cart(),
             },
         },
         #[cfg(feature = "nds")]
@@ -296,7 +306,7 @@ pub fn cart_interior(cart: &Cart) -> CartFace {
             let src = match shell {
                 GbShell::Notched => bitmaps::gb_interior(),
                 GbShell::Rounded => bitmaps::gbc_interior(),
-                GbShell::Pico => bitmaps::gb_interior(),
+                GbShell::Pico | GbShell::Disk => bitmaps::gb_interior(),
             };
             (src, s.w, s.h, Some(s.mask))
         }
@@ -451,8 +461,15 @@ pub fn cart_face_with(cart: &Cart, art: Option<Vec<u8>>) -> CartFace {
 
 const PICO_TITLE_INK: [u32; 3] = [0xc2, 0xc3, 0xc7];
 
-/// A PICO-8 cart has its name printed on the dark panel under the label.
+/// A PICO-8 cart has its name printed on the dark panel under the label. A disk gets its
+/// metal shutter and its own wear.
 fn pico_title(s: &Spec, face: &mut CartFace, cart: &Cart) {
+    if s.mould == Mould::Disk {
+        let seed = cart.stem.bytes().fold(0x811c_9dc5u32, |h, b| {
+            (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+        });
+        bitmaps::disk_fittings(&mut face.rgba, seed);
+    }
     if s.mould != Mould::Pico {
         return;
     }
@@ -532,6 +549,7 @@ pub fn neutral_shell(mould: Mould, clear: bool) -> Vec<u8> {
         Mould::Notched => Shape::Gb(GbShell::Notched),
         Mould::Rounded => Shape::Gb(GbShell::Rounded),
         Mould::Pico => Shape::Gb(GbShell::Pico),
+        Mould::Disk => Shape::Gb(GbShell::Disk),
         #[cfg(feature = "nds")]
         Mould::Ds => Shape::Ds,
     };
@@ -598,6 +616,7 @@ fn dress(s: &Spec, rgba: &mut [u8]) {
         Mould::Notched => "GAME BOY",
         Mould::Rounded => "GAME BOY COLOR",
         Mould::Pico => "PICO-8",
+        Mould::Disk => "",
         #[cfg(feature = "nds")]
         Mould::Ds => "NINTENDO DS",
     };

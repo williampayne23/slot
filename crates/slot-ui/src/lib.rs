@@ -76,9 +76,9 @@ pub use cart::{
     cart_shadow, clean_label, folder_gb_shell, gb_cart_shadow, gb_shell_of, hand_reveal, is_clear,
     label_colour, label_panel, label_size, label_tags, label_text, neutral_shell, seated_box,
     shelf_shape, shows_interior, text_label, writes_by_hand, CartFace, HandReveal, CART_H, CART_W,
-    GBC_LABEL_H, GBC_LABEL_W, GBC_LABEL_X, GBC_LABEL_Y, GB_CART_H, GB_CART_W, GB_LABEL_H,
-    GB_LABEL_W, GB_LABEL_X, GB_LABEL_Y, LABEL_H, LABEL_W, LABEL_WELL, LABEL_X, LABEL_Y,
-    PICO_LABEL_H, PICO_LABEL_W, PICO_LABEL_X, PICO_LABEL_Y,
+    DISK_LABEL_H, DISK_LABEL_W, DISK_LABEL_X, DISK_LABEL_Y, GBC_LABEL_H, GBC_LABEL_W, GBC_LABEL_X,
+    GBC_LABEL_Y, GB_CART_H, GB_CART_W, GB_LABEL_H, GB_LABEL_W, GB_LABEL_X, GB_LABEL_Y, LABEL_H,
+    LABEL_W, LABEL_WELL, LABEL_X, LABEL_Y, PICO_LABEL_H, PICO_LABEL_W, PICO_LABEL_X, PICO_LABEL_Y,
 };
 #[cfg(feature = "nds")]
 pub use cart::{DS_LABEL_H, DS_LABEL_W, DS_LABEL_X, DS_LABEL_Y};

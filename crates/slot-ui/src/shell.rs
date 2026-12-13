@@ -77,6 +77,29 @@ const PICO8_SHELL: Shell = shell([0x5f, 0x57, 0x4f], Finish::Solid);
 const CRYSTAL: Shell = shell([0x86, 0xb9, 0xbf], Finish::Glitter);
 const KIRBY: Shell = shell([0xec, 0x94, 0xb4], Finish::Translucent);
 
+/// The plastics floppy disks came in. A game keeps the colour its name picks.
+const DISK_SHELLS: [[u8; 3]; 8] = [
+    [0x2f, 0x30, 0x36],
+    [0x2c, 0x56, 0xa8],
+    [0xc2, 0x3a, 0x34],
+    [0x2e, 0x8f, 0x5b],
+    [0xe3, 0xb1, 0x2b],
+    [0xe0, 0x74, 0x2a],
+    [0x7a, 0x4f, 0xa6],
+    [0x2a, 0x9a, 0xa6],
+];
+
+fn disk_shell(name: &str) -> Shell {
+    let mut h: u32 = 0x811c_9dc5;
+    for b in name.bytes() {
+        h = (h ^ u32::from(b)).wrapping_mul(0x0100_0193);
+    }
+    shell(
+        DISK_SHELLS[(h >> 8) as usize % DISK_SHELLS.len()],
+        Finish::Solid,
+    )
+}
+
 pub fn shell_for(cart: &Cart) -> Shell {
     if let Some(shell) = chosen_shell(cart) {
         return shell;
@@ -86,7 +109,8 @@ pub fn shell_for(cart: &Cart) -> Shell {
         #[cfg(feature = "nds")]
         Platform::Nds => gba_shell_for(""),
         Platform::Gb | Platform::Gbc => gb_shell_for(&cart.rom),
-        Platform::Pico8 | Platform::Usagi => PICO8_SHELL,
+        Platform::Pico8 => PICO8_SHELL,
+        Platform::Usagi => disk_shell(&cart.stem),
     }
 }
 
@@ -103,7 +127,8 @@ pub fn indexed_shell(cart: &Cart) -> Option<Shell> {
         Platform::Nds => None,
         Platform::Gb | Platform::Gbc => slot_store::header_index::peek_gb_header(&cart.rom)
             .map(|h| gb_shell_from(h.as_ref(), &cart.rom)),
-        Platform::Pico8 | Platform::Usagi => Some(PICO8_SHELL),
+        Platform::Pico8 => Some(PICO8_SHELL),
+        Platform::Usagi => Some(disk_shell(&cart.stem)),
     }
 }
 

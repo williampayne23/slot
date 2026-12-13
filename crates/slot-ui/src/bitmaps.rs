@@ -10,6 +10,7 @@ pub enum Mould {
     Notched,
     Rounded,
     Pico,
+    Disk,
     #[cfg(feature = "nds")]
     Ds,
 }
@@ -520,6 +521,283 @@ pub fn pico_well_shadow(rgba: &mut [u8]) {
     }
 }
 
+/// Where a floppy disk's body sits in a Game Boy pak's box.
+const DISK_BODY: (i32, i32, i32, i32) = (6, 17, 300, 320);
+const DISK_CORNER: f32 = 7.0;
+const DISK_CUT: f32 = 20.0;
+/// The paper label, where the game's name is written.
+pub const DISK_LABEL: (u32, u32, u32, u32) = (34, 147, 244, 172);
+/// The metal shutter, the window cut in it, and the track it slides along.
+const DISK_SHUTTER: (i32, i32, i32, i32) = (70, 17, 150, 106);
+const DISK_WINDOW: (i32, i32, i32, i32) = (160, 33, 36, 76);
+const DISK_TRACK: (i32, i32, i32, i32) = (46, 17, 222, 112);
+/// The write-protect tab, bottom left, and the hole that marks a high-density disk, bottom right.
+const DISK_TAB: (i32, i32, i32, i32) = (16, 309, 15, 17);
+const DISK_HOLE: (i32, i32, i32, i32) = (281, 309, 15, 17);
+const DISK_RULE: i32 = 34;
+const DISK_HEADER: i32 = 22;
+
+fn disk_cover(x: i32, y: i32) -> f32 {
+    let (bx, by, w, h) = DISK_BODY;
+    let (w, h) = (w as f32, h as f32);
+    let (px, py) = ((x - bx) as f32 + 0.5, (y - by) as f32 + 0.5);
+    if px < 0.0 || py < 0.0 || px > w || py > h || within(DISK_HOLE, x, y) {
+        return 0.0;
+    }
+    let cx = px.clamp(DISK_CORNER, w - DISK_CORNER);
+    let cy = py.clamp(DISK_CORNER, h - DISK_CORNER);
+    let d = ((px - cx).powi(2) + (py - cy).powi(2)).sqrt();
+    let round = (DISK_CORNER + 0.5 - d).clamp(0.0, 1.0);
+    let cut = ((w - DISK_CUT - (px - py)) / std::f32::consts::SQRT_2 + 0.5).clamp(0.0, 1.0);
+    round.min(cut)
+}
+
+fn disk_edge(x: i32, y: i32, (dx, dy): (i32, i32), reach: i32) -> Option<i32> {
+    (1..=reach).find(|d| disk_cover(x + dx * d, y + dy * d) < 0.5)
+}
+
+fn within((rx, ry, rw, rh): (i32, i32, i32, i32), x: i32, y: i32) -> bool {
+    (rx..rx + rw).contains(&x) && (ry..ry + rh).contains(&y)
+}
+
+/// How far inside `rect` a pixel is, from the nearest of its top and left edges.
+fn sunk((rx, ry, _, _): (i32, i32, i32, i32), x: i32, y: i32) -> i32 {
+    (x - rx).min(y - ry)
+}
+
+/// A steady pseudo-random number from 0 to 255 for a place and a seed.
+fn speck(x: i32, y: i32, seed: u32) -> i32 {
+    let mut h = (x as u32).wrapping_mul(0x9e37_79b1) ^ (y as u32).wrapping_mul(0x85eb_ca77) ^ seed;
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2c1b_3c6d);
+    h ^= h >> 12;
+    h = h.wrapping_mul(0x297a_2d39);
+    ((h ^ (h >> 15)) & 0xff) as i32
+}
+
+/// Soft blotches from 0 to 255: `speck` on a coarse grid, smoothed between its points.
+fn blotch(x: i32, y: i32, cell: i32, seed: u32) -> i32 {
+    let (gx, gy) = (x.div_euclid(cell), y.div_euclid(cell));
+    let (fx, fy) = (x.rem_euclid(cell), y.rem_euclid(cell));
+    let at = |dx, dy| speck(gx + dx, gy + dy, seed);
+    let top = at(0, 0) * (cell - fx) + at(1, 0) * fx;
+    let bottom = at(0, 1) * (cell - fx) + at(1, 1) * fx;
+    (top * (cell - fy) + bottom * fy) / (cell * cell)
+}
+
+/// A 3.5 inch floppy disk, for games that are a folder of files: a square slab with one top
+/// corner cut, a sunken track for the shutter, a paper label ruled for writing on, the
+/// write-protect tab bottom left and the density hole bottom right. Lit from the top left, with
+/// the grain of moulded plastic, and in neutral grey so the disk's colour blends on. The metal
+/// shutter and the wear are put on afterwards by [`disk_fittings`], so metal stays metal and no
+/// two disks are scuffed alike.
+pub fn disk_cart() -> &'static [u8] {
+    static PAINT: OnceLock<Vec<u8>> = OnceLock::new();
+    PAINT.get_or_init(|| {
+        let (lx, ly, lw, lh) = DISK_LABEL;
+        let label = (lx as i32, ly as i32, lw as i32, lh as i32);
+        let well = (label.0 - 4, label.1 - 4, label.2 + 8, label.3 + 8);
+        let (bx, by, bw, bh) = DISK_BODY;
+        let mut out = Vec::with_capacity((GB_CART_W * GB_CART_H * 4) as usize);
+        for y in 0..GB_CART_H as i32 {
+            for x in 0..GB_CART_W as i32 {
+                let cover = disk_cover(x, y);
+                // Moulded plastic: a slow fall of light down the face, fine grain, and the
+                // faint unevenness of a big flat moulding.
+                let grain = (speck(x, y, 11) - 128) / 22 + (blotch(x, y, 23, 5) - 128) / 14;
+                let face = 140 - 18 * (y - by) / bh - 6 * (x - bx) / bw + grain;
+                let under = disk_edge(x, y, (0, 1), 6);
+                let beside = disk_edge(x, y, (1, 0), 4);
+                let lit = disk_edge(x, y, (-1, -1), 5);
+                let rgb: [i32; 3] = if within(label, x, y) {
+                    let (px, py) = (x - label.0, y - label.1);
+                    let paper = (speck(x, y, 3) - 128) / 40 + (blotch(x, y, 31, 9) - 128) / 18;
+                    if py < DISK_HEADER {
+                        [156 + paper; 3]
+                    } else if (py - DISK_HEADER) % DISK_RULE == DISK_RULE - 1
+                        && px > 10
+                        && px < label.2 - 10
+                    {
+                        [168 + paper, 190 + paper, 212 + paper]
+                    } else {
+                        [241 + paper, 238 + paper, 228 + paper]
+                    }
+                } else if let Some(d) = under {
+                    [58 + 7 * d; 3]
+                } else if let Some(d) = beside {
+                    [76 + 9 * d; 3]
+                } else if let Some(d) = lit {
+                    [face + 52 - 10 * d; 3]
+                } else if within(DISK_TAB, x, y) {
+                    // The tab's slot, with the slider pushed to the bottom of it.
+                    let (_, ty, _, th) = DISK_TAB;
+                    match (y - ty) * 2 > th {
+                        true => [face - 18 + 10 * i32::from(sunk(DISK_TAB, x, y) > 1); 3],
+                        false => [30 + 6 * sunk(DISK_TAB, x, y).min(3); 3],
+                    }
+                } else if within(well, x, y) {
+                    // The label sits in a shallow well: shadow under its top and left walls,
+                    // light on the far ones.
+                    let near = sunk(well, x, y);
+                    let far = (well.0 + well.2 - 1 - x).min(well.1 + well.3 - 1 - y);
+                    [face - 38 + 9 * near.min(4) + 26 * i32::from(far < 2); 3]
+                } else if within(DISK_TRACK, x, y) {
+                    let near = sunk(DISK_TRACK, x, y);
+                    let far = (DISK_TRACK.0 + DISK_TRACK.2 - 1 - x)
+                        .min(DISK_TRACK.1 + DISK_TRACK.3 - 1 - y);
+                    [face - 26 - 7 * (3 - near.min(3)) + 20 * i32::from(far < 2); 3]
+                } else if x - bx > 16 && x - bx < 34 && y - by > 14 && y - by < 34 {
+                    // The arrow that says which end goes in first.
+                    let (ax, ay) = (x - bx - 25, y - by - 16);
+                    let in_head = ay < 9 && ax.abs() <= ay;
+                    let in_stem = (9..17).contains(&ay) && ax.abs() <= 2;
+                    [face - 22 * i32::from(in_head || in_stem); 3]
+                } else {
+                    [face; 3]
+                };
+                let [r, g, b] = rgb.map(|c| c.clamp(0, 255) as u8);
+                out.extend_from_slice(&[r, g, b, (cover * 255.0).round() as u8]);
+            }
+        }
+        out
+    })
+}
+
+fn tone(px: &mut [u8], f: impl Fn(i32) -> i32) {
+    for c in &mut px[..3] {
+        *c = f(i32::from(*c)).clamp(0, 255) as u8;
+    }
+}
+
+/// Finishes a disk that has had its colour blended on: the metal shutter, and wear that `seed`
+/// (the game's name, hashed) makes the disk's own: scratches across the plastic, rubbed edges
+/// and corners, a thumbed label.
+pub fn disk_fittings(rgba: &mut [u8], seed: u32) {
+    let at = |x: i32, y: i32| ((y as u32 * GB_CART_W + x as u32) * 4) as usize;
+    let (sx, sy, sw, sh) = DISK_SHUTTER;
+    for y in sy..sy + sh + 4 {
+        for x in sx..sx + sw + 4 {
+            let i = at(x, y);
+            if rgba[i + 3] == 0 {
+                continue;
+            }
+            let (px, py) = (x - sx, y - sy);
+            if px >= sw || py >= sh {
+                // The shutter stands proud of the track and throws a shadow down and right.
+                if px >= 4 && py >= 4 {
+                    let depth = (px - sw).max(py - sh);
+                    tone(&mut rgba[i..], |c| c * (150 + 26 * depth) / 255);
+                }
+                continue;
+            }
+            if within(DISK_WINDOW, x, y) {
+                // Through the window: the dark of the case, and the sheen of the disk itself.
+                let (wx, wy) = (x - DISK_WINDOW.0, y - DISK_WINDOW.1);
+                let sheen = 18 - ((wx + wy / 2 - 22).abs()).min(18);
+                let shade = if wx < 3 || wy < 3 { 26 } else { 44 + sheen };
+                let warm = (speck(x / 3, y, 77) - 128) / 50;
+                rgba[i..i + 3].copy_from_slice(&[
+                    (shade + 6 + warm) as u8,
+                    (shade + 2 + warm) as u8,
+                    shade as u8,
+                ]);
+                continue;
+            }
+            // Brushed steel: streaks along the direction it slides, a soft band of reflected
+            // light, a pressed rib near each end, and a rolled lip at the top.
+            let streak = (speck(0, y, 41) - 128) / 9 + (speck(x / 5, y, 43) - 128) / 30;
+            let glow = 22 - ((px - py / 3 - sw / 3).abs() / 3).min(22);
+            let rib = (px == 9 || px == sw - 10) && py > 6 && py < sh - 6;
+            let grey: i32 = if px == 0 || py == 0 {
+                236
+            } else if px == sw - 1 || py >= sh - 2 {
+                112
+            } else if py < 5 {
+                214 - 10 * py
+            } else if rib {
+                138
+            } else if px == 10 || px == sw - 9 {
+                228
+            } else {
+                186 - 22 * py / sh + streak + glow
+            };
+            let grey = grey.clamp(0, 255);
+            rgba[i..i + 3].copy_from_slice(&[grey as u8, grey as u8, (grey + 5).min(255) as u8]);
+        }
+    }
+
+    let (bx, by, bw, bh) = DISK_BODY;
+    let (lx, ly, lw, lh) = DISK_LABEL;
+    let label = (lx as i32, ly as i32, lw as i32, lh as i32);
+    let shutter = (sx, sy, sw, sh);
+
+    // Rubbed edges and corners, where the colour has gone pale from pockets and drawers, and
+    // the dull patches of a face that has been slid across desks.
+    for y in by..by + bh {
+        for x in bx..bx + bw {
+            let i = at(x, y);
+            if rgba[i + 3] < 200 || within(label, x, y) || within(shutter, x, y) {
+                continue;
+            }
+            let rim = (x - bx)
+                .min(bx + bw - 1 - x)
+                .min(y - by)
+                .min(by + bh - 1 - y);
+            let rubbed = blotch(x, y, 13, seed) - 150 + 6 * (10 - rim.min(10));
+            let dull = blotch(x, y, 47, seed ^ 0x5bd1) - 170;
+            let fade = rubbed.max(0) / 2 + dull.max(0) / 3;
+            if fade > 0 {
+                tone(&mut rgba[i..], |c| c + (215 - c) * fade.min(70) / 255);
+            }
+        }
+    }
+
+    // Scratches: fine pale lines, mostly along the way the disk slides in and out.
+    for n in 0..9 {
+        let pick = |k: i32, span: i32| speck(n, k, seed) * span / 256;
+        let (mut x, mut y) = (
+            (bx + 8 + pick(1, bw - 16)) as f32,
+            (by + 8 + pick(2, bh - 16)) as f32,
+        );
+        let lean = (pick(3, 100) - 50) as f32 / 160.0;
+        let (dx, dy) = match pick(4, 4) {
+            0 => (1.0, lean),
+            _ => (lean, 1.0),
+        };
+        let strength = 40 + pick(5, 70);
+        for step in 0..30 + pick(6, 110) {
+            let (px, py) = (x as i32, y as i32);
+            if !within((bx, by, bw, bh), px, py) {
+                break;
+            }
+            let i = at(px, py);
+            let skip = speck(step, n, seed ^ 0x77) < 40;
+            if rgba[i + 3] >= 200 && !within(shutter, px, py) && !skip {
+                let paper = within(label, px, py);
+                tone(&mut rgba[i..], |c| match paper {
+                    true => c - strength / 6,
+                    false => c + (235 - c) * strength / 255,
+                });
+            }
+            x += dx;
+            y += dy;
+        }
+    }
+
+    // The label: handled, so greyer towards its edges, and with a smudge or two.
+    for y in label.1..label.1 + label.3 {
+        for x in label.0..label.0 + label.2 {
+            let i = at(x, y);
+            let rim = (x - label.0)
+                .min(label.0 + label.2 - 1 - x)
+                .min(y - label.1)
+                .min(label.1 + label.3 - 1 - y);
+            let grime = (12 - rim.min(12)) * 2 + (blotch(x, y, 29, seed ^ 0x1f3) - 165).max(0) / 3;
+            tone(&mut rgba[i..], |c| c * (255 - grime.min(60)) / 255);
+        }
+    }
+}
+
 pub fn shell_asset(mould: Mould, clear: bool) -> &'static [u8] {
     static GBA: OnceLock<Vec<u8>> = OnceLock::new();
     static GB: OnceLock<Vec<u8>> = OnceLock::new();
@@ -535,6 +813,7 @@ pub fn shell_asset(mould: Mould, clear: bool) -> &'static [u8] {
         (Mould::Notched, true) => (GB_CLEAR_PNG, GB_CART_W, GB_CART_H, &GB_CLEAR),
         (Mould::Rounded, true) => (GBC_CLEAR_PNG, GB_CART_W, GB_CART_H, &GBC_CLEAR),
         (Mould::Pico, _) => return pico_cart(),
+        (Mould::Disk, _) => return disk_cart(),
         #[cfg(feature = "nds")]
         (Mould::Ds, _) => return ds_cart(),
     };

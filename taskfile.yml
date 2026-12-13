@@ -338,6 +338,14 @@ tasks:
       - bun install --frozen-lockfile
       - bun run build
 
+  web:dev:
+    desc: >-
+      Work on the Server web page with hot reload and no slot running: its server alone over
+      SLOT_ROOT (default ./sdcard) on port 2003 with PIN 1234, and Vite in front of it. Files,
+      uploads and the editor work; nothing plays games, so Run does nothing
+    cmds:
+      - tools/web_dev.sh '{{.SLOT_ROOT | default "./sdcard"}}'
+
   site:
     desc: Serve the docs site locally with live reload, ADDR defaults to localhost:8000
     vars:

@@ -4,6 +4,7 @@ mod games;
 mod http;
 mod net;
 mod paths;
+mod play;
 mod refs;
 mod session;
 mod states;
@@ -17,6 +18,7 @@ pub use net::{
     wifi_ip, Heard, Responder,
 };
 pub use paths::{card_name, resolve, Refused};
+pub use play::{Ask, Desk};
 pub use session::{ServerNet, ServerPaper, ServerSession, NO_WIFI, SERVER_FAILED};
 
 use std::net::Ipv4Addr;
@@ -25,6 +27,15 @@ use std::path::{Path, PathBuf};
 use qrcode::{EcLevel, QrCode, Version};
 
 pub const PORTS: [u16; 2] = [80, 2003];
+
+/// [`route`], plus the requests that need the app: running a game from the page.
+pub fn route_with(desk: &Desk, root: &Path, req: Request) -> Reply {
+    let path: Vec<&str> = req.path.iter().take(2).map(String::as_str).collect();
+    match path.as_slice() {
+        ["api", "play"] => play::play(desk, root, req),
+        _ => route(root, req),
+    }
+}
 
 pub fn route(root: &Path, req: Request) -> Reply {
     if req.path.first().map(String::as_str) != Some("api") {
@@ -52,7 +63,7 @@ fn web_file(root: &Path, segments: &[String]) -> Option<PathBuf> {
     (full.starts_with(&base) && full.is_file()).then_some(full)
 }
 
-const PAGE_ROUTES: [&str; 5] = ["dashboard", "platform", "browse", "tools", "view"];
+const PAGE_ROUTES: [&str; 6] = ["dashboard", "platform", "browse", "tools", "view", "make"];
 
 fn static_page(root: &Path, req: &Request) -> Reply {
     if req.method != "GET" && req.method != "HEAD" {

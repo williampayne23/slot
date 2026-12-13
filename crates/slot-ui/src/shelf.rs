@@ -72,10 +72,12 @@ pub struct Shelf {
     gb_shadow: Option<TexId>,
     gbc_shadow: Option<TexId>,
     pico_shadow: Option<TexId>,
+    disk_shadow: Option<TexId>,
     backing: Option<TexId>,
     gb_backing: Option<TexId>,
     gbc_backing: Option<TexId>,
     pico_backing: Option<TexId>,
+    disk_backing: Option<TexId>,
     hearted: Vec<bool>,
     heart: Option<(TexId, f32, f32)>,
     ride: f32,
@@ -99,10 +101,12 @@ impl Shelf {
             gb_shadow: None,
             gbc_shadow: None,
             pico_shadow: None,
+            disk_shadow: None,
             backing: None,
             gb_backing: None,
             gbc_backing: None,
             pico_backing: None,
+            disk_backing: None,
             ride: 0.0,
             vel: 0.0,
             held: None,
@@ -157,10 +161,12 @@ impl Shelf {
             gb_shadow: self.gb_shadow,
             gbc_shadow: self.gbc_shadow,
             pico_shadow: self.pico_shadow,
+            disk_shadow: self.disk_shadow,
             backing: self.backing,
             gb_backing: self.gb_backing,
             gbc_backing: self.gbc_backing,
             pico_backing: self.pico_backing,
+            disk_backing: self.disk_backing,
             heart: self.heart,
             ..Shelf::new(Vec::new())
         }
@@ -222,6 +228,7 @@ impl Shelf {
             GbShell::Notched => self.gb_shadow = Some(face),
             GbShell::Rounded => self.gbc_shadow = Some(face),
             GbShell::Pico => self.pico_shadow = Some(face),
+            GbShell::Disk => self.disk_shadow = Some(face),
         }
     }
 
@@ -234,6 +241,7 @@ impl Shelf {
             GbShell::Notched => self.gb_backing = Some(face),
             GbShell::Rounded => self.gbc_backing = Some(face),
             GbShell::Pico => self.pico_backing = Some(face),
+            GbShell::Disk => self.disk_backing = Some(face),
         }
     }
 
@@ -307,6 +315,7 @@ impl Shelf {
             Some(GbShell::Notched) => self.gb_backing,
             Some(GbShell::Rounded) => self.gbc_backing,
             Some(GbShell::Pico) => self.pico_backing,
+            Some(GbShell::Disk) => self.disk_backing,
         };
         [self.interiors.get(i).copied().flatten(), board]
     }
@@ -538,6 +547,7 @@ impl Shelf {
                 Some(GbShell::Notched) => self.gb_backing,
                 Some(GbShell::Rounded) => self.gbc_backing,
                 Some(GbShell::Pico) => self.pico_backing,
+                Some(GbShell::Disk) => self.disk_backing,
             };
             let gba = self.shell(i).is_none();
             // A GBA cart's board and back shell fill the cart's box, exactly where the
@@ -738,6 +748,7 @@ impl Shelf {
                     Some(GbShell::Notched) => self.gb_shadow,
                     Some(GbShell::Rounded) => self.gbc_shadow,
                     Some(GbShell::Pico) => self.pico_shadow,
+                    Some(GbShell::Disk) => self.disk_shadow,
                 };
                 if let Some(tex) = backing {
                     out.push(Draw::Tex {

@@ -11,7 +11,10 @@ use slot_input::Millis;
 use slot_store::{scan, Cart, Platform, ShellChoice};
 use slot_ui::ReceiptText;
 
-use super::{generate_pin, qr_modules, qr_url, shown_address, wifi_ip, Responder, Server, PORTS};
+use super::{
+    generate_pin, qr_modules, qr_url, route_with, shown_address, wifi_ip, Desk, Responder, Server,
+    PORTS,
+};
 use crate::label_cache::fresh;
 use crate::print_scene::{
     Cue, PaperJob, PrintArtState, PrintArtWorker, PrintFrame, PrintScene, PrintTextures,
@@ -98,16 +101,17 @@ fn plain(text: &'static str) -> Up {
     }
 }
 
-fn bring_up(root: PathBuf, net: ServerNet) -> Up {
+fn bring_up(root: PathBuf, net: ServerNet, desk: Arc<Desk>) -> Up {
     let Some(ip) = (net.ip)() else {
         return plain(NO_WIFI);
     };
     let before = seen(&root);
     let pin = generate_pin();
-    let server = net
-        .ports
-        .iter()
-        .find_map(|port| Server::start(root.clone(), *port, pin.clone()).ok());
+    let server = net.ports.iter().find_map(|port| {
+        let desk = desk.clone();
+        let handler: super::Handler = Arc::new(move |root, req| route_with(&desk, root, req));
+        Server::start_with(root.clone(), *port, pin.clone(), handler).ok()
+    });
     let Some(server) = server else {
         return plain(SERVER_FAILED);
     };
@@ -188,6 +192,7 @@ fn tear_down(serving: Serving, root: &Path, hurry: &AtomicBool) -> Option<Rescan
 
 pub struct ServerSession {
     root: PathBuf,
+    desk: Arc<Desk>,
     rising: Option<Receiver<Up>>,
     serving: Option<Serving>,
     paper: Option<ServerPaper>,
@@ -208,16 +213,19 @@ impl ServerSession {
     pub fn open(root: PathBuf, net: ServerNet, paper_scale: f32) -> ServerSession {
         let (outbox, rising) = mpsc::channel();
         let card = root.clone();
+        let desk = Arc::new(Desk::default());
+        let at_desk = desk.clone();
         let spawned = thread::Builder::new()
             .name("slot-server-up".into())
             .spawn(move || {
-                let _ = outbox.send(bring_up(card, net));
+                let _ = outbox.send(bring_up(card, net, at_desk));
             });
         if let Err(e) = spawned {
             eprintln!("slot: server: worker thread failed to start: {e}");
         }
         ServerSession {
             root,
+            desk,
             rising: Some(rising),
             serving: None,
             paper: None,
@@ -318,6 +326,11 @@ impl ServerSession {
                 self.stopped = Some(None);
             }
         }
+    }
+
+    /// Where the page leaves its requests to run a game, and reads how they went.
+    pub fn desk(&self) -> &Desk {
+        &self.desk
     }
 
     pub fn paper(&self) -> Option<&ServerPaper> {
