@@ -20,6 +20,12 @@ export default {
   newFolder: 'New folder',
   staysInPart: 'That has to stay in {part}.',
   addTo: 'Add to {part}',
+  disk: {
+    title: 'Disk colour',
+    hint: "The colour of this game's floppy disk on the handheld's shelf.",
+    any: 'Any colour',
+    auto: 'Let the name pick it',
+  },
   part: {
     code: { name: 'code' },
     gfx: { name: 'gfx' },

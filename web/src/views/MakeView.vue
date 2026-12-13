@@ -11,6 +11,8 @@ import {
   sectionRows, template, withEnding, type Entry, type Row, type Section,
 } from '@/lib/make'
 import Dropdown, { type DropdownItem } from '@/components/ui/Dropdown.vue'
+import DiskColour from '@/components/make/DiskColour.vue'
+import { SHELL_FILE, SHELL_FOLDER, autoColour, chosenColour, colourable, withColour } from '@/lib/disk'
 import FileTree from '@/components/make/FileTree.vue'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import { confirm } from '@/lib/confirm'
@@ -171,6 +173,38 @@ async function jump(to: AssetRef) {
 }
 
 /** How the player plays the open sound: the way the code beside it would. */
+/** The colour chosen for the game's floppy disk, or null while its name picks it. */
+const diskChosen = ref<string | null>(null)
+
+async function shellText() {
+  try {
+    return await readText('fs', ...SHELL_FOLDER, SHELL_FILE)
+  } catch {
+    return '' // there is no file until a colour is first chosen
+  }
+}
+
+async function loadDisk() {
+  const game = props.game
+  diskChosen.value = null
+  if (!game) return
+  const chosen = chosenColour(await shellText(), game)
+  if (props.game === game) diskChosen.value = chosen
+}
+
+async function chooseDisk(colour: string | null) {
+  const game = props.game
+  if (!game) return
+  const done = await attempt(async () => {
+    // Read afresh, so choices made on the handheld since are kept.
+    await writeFile('fs', SHELL_FOLDER, SHELL_FILE, withColour(await shellText(), game, colour))
+    return true
+  })
+  if (done && props.game === game) diskChosen.value = colour
+}
+
+watch(() => props.game, loadDisk, { immediate: true })
+
 const hearing = ref({ volume: 1, pitch: 1 })
 /** Bumped to put an editor back to the sound or tune as it was last kept. */
 const editorRound = ref(0)
@@ -849,7 +883,8 @@ onBeforeRouteLeave(mayLeave)
           <span class="min-w-0 truncate font-semibold">{{ game }}</span>
           <ChevronDown class="h-4 w-4 shrink-0" />
         </Dropdown>
-        <span v-else class="min-w-0 truncate px-2 text-sm font-semibold">{{ game }}</span>
+        <span v-else class="min-w-0 flex-1 truncate px-2 text-sm font-semibold">{{ game }}</span>
+        <DiskColour v-if="colourable(game)" :colour="diskChosen ?? autoColour(game)" :chosen="diskChosen !== null" :busy="busy" @choose="chooseDisk" />
       </div>
 
       <FileTree
