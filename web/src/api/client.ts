@@ -407,3 +407,55 @@ export function uploadFiles<T = { ok: boolean; files: string[] }>(
 
   return { promise, abort: () => xhr.abort() }
 }
+
+export async function readText(resource: string, ...segments: string[]): Promise<string> {
+  const res = await request(buildPath(resource, ...segments))
+  if (!res.ok) throw new Error(`readText ${res.status}`)
+  return res.text()
+}
+
+/** Writes one file, replacing whatever has that name. */
+export async function writeFile(resource: string, folder: string[], name: string, body: Blob | string): Promise<void> {
+  const form = new FormData()
+  form.append('file', new File([body], name), name)
+  const res = await request(buildPath(resource, ...folder), { method: 'POST', body: form })
+  if (!res.ok) throw new Error(await failure(res))
+}
+
+async function failure(res: Response): Promise<string> {
+  try {
+    return (await res.json()).error ?? `${res.status}`
+  } catch {
+    return `${res.status}`
+  }
+}
+
+export interface Playing {
+  running: string | null
+  starting: boolean
+  error: string | null
+}
+
+export async function playing(): Promise<Playing> {
+  const res = await request('/api/play', undefined, true)
+  if (!res.ok) throw new Error(await failure(res))
+  return res.json()
+}
+
+export async function runGame(game: string): Promise<Playing> {
+  const res = await request(buildPath('play', game), { method: 'POST' })
+  if (!res.ok) throw new Error(await failure(res))
+  return res.json()
+}
+
+export async function stopGame(): Promise<Playing> {
+  const res = await request('/api/play', { method: 'DELETE' })
+  if (!res.ok) throw new Error(await failure(res))
+  return res.json()
+}
+
+export async function readBytes(resource: string, ...segments: string[]): Promise<Uint8Array> {
+  const res = await request(buildPath(resource, ...segments))
+  if (!res.ok) throw new Error(`readBytes ${res.status}`)
+  return new Uint8Array(await res.arrayBuffer())
+}

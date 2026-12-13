@@ -15,6 +15,7 @@ const route = useRoute()
 const router = useRouter()
 
 const current = computed(() => {
+  if (route.name === 'make') return 'make'
   if (route.name === 'dashboard') return (route.params.tab as string) || 'games'
   if (route.name === 'boot-logo' || route.params.resource === 'wallpapers') return 'customization'
   if (route.name === 'tools-files' || route.params.resource === 'fs') return 'tools'
@@ -51,6 +52,14 @@ function goHome() {
           :aria-current="current === item.tab ? 'page' : undefined"
         >
           {{ $t(item.label) }}
+        </RouterLink>
+        <RouterLink
+          :to="{ name: 'make' }"
+          class="block rounded-lg px-3.5 py-2 text-[16px] font-semibold whitespace-nowrap transition-colors"
+          :class="current === 'make' ? 'bg-border text-foreground' : 'text-muted-foreground hover:text-foreground'"
+          :aria-current="current === 'make' ? 'page' : undefined"
+        >
+          {{ $t('make.tab') }}
         </RouterLink>
       </nav>
       <button

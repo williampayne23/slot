@@ -34,7 +34,7 @@ const cardClass = 'text-left cursor-pointer rounded-xl border border-border bg-c
 <template>
   <div class="mx-auto max-w-[1600px] p-6 pb-0 space-y-6 min-h-[calc(100vh-61px)] flex flex-col">
     <template v-if="activeTab === 'content'">
-      <div class="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-4 content-start">
+      <div class="flex-1 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-4 content-start">
         <button
           v-for="tag in HOME_TAGS"
           :key="tag"

@@ -48,6 +48,7 @@ const router = createRouter({
       component: () => import('@/views/GameDetailView.vue'),
       props: true,
     },
+    { path: '/make/:game?', name: 'make', component: () => import('@/views/MakeView.vue'), props: true },
     { path: '/browse/:resource/:tag', name: 'browse', component: BrowseView, props: true },
     { path: '/browse/:resource', name: 'browse-flat', component: BrowseView, props: true },
     { path: '/view', name: 'file-view', component: () => import('@/views/FileViewer.vue'), props: route => ({ ...route.query }) },

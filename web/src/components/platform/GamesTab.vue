@@ -7,6 +7,8 @@ import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
 import Progress from '@/components/ui/Progress.vue'
 import { shownTitles } from '@/lib/names'
+import { folderUploads } from '@/lib/make'
+import { gameFileTypes } from '@/api/platforms'
 import GameCover from '@/components/game/GameCover.vue'
 import { MIN_PAGE_SIZE, pageSizeFor } from '@/lib/coverMode'
 import GameTable from '@/components/game/GameTable.vue'
@@ -276,7 +278,44 @@ function triggerRomUpload() {
   fileInput.value?.click()
 }
 
-defineExpose({ triggerRomUpload, reload })
+const folderInput = ref<HTMLInputElement>()
+
+function triggerFolderUpload() {
+  folderInput.value?.click()
+}
+
+/** A game kept as a folder goes up file by file, each to its place inside the folder. */
+async function handleFolder(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  const plan = folderUploads(files.map(f => f.webkitRelativePath))
+  if (!plan) {
+    error.value = t('platform.folderNeedsMain')
+    return
+  }
+  if (uploading.value) return
+  uploading.value = true
+  error.value = null
+  uploadTotal.value = plan.length
+  try {
+    for (const [i, step] of plan.entries()) {
+      const file = files[step.index]!
+      uploadCurrent.value = i + 1
+      uploadName.value = file.name
+      uploadProgress.value = 0
+      const { promise } = uploadFiles('roms', [props.tag, ...step.folder], [file], pct => { uploadProgress.value = pct })
+      await promise
+    }
+  } catch {
+    error.value = t('platform.romUploadFailed')
+  } finally {
+    uploading.value = false
+    await reload()
+  }
+}
+
+defineExpose({ triggerRomUpload, triggerFolderUpload, reload })
 
 onMounted(() => {
   load()
@@ -295,7 +334,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="space-y-6">
-    <input ref="fileInput" type="file" multiple class="hidden" @change="handleFiles" />
+    <input ref="fileInput" type="file" multiple class="hidden" :accept="gameFileTypes(tag)" @change="handleFiles" />
+    <input ref="folderInput" type="file" webkitdirectory class="hidden" @change="handleFolder" />
     <RenameDialog v-if="renamePromptOpen && renameTarget" :current-name="renameTarget.name" @close="renamePromptOpen = false" @rename="onRename" />
     <Modal v-if="deletePromptOpen" :title="$t('platform.deleteTitle', { n: selectedCount }, selectedCount)" @close="deletePromptOpen = false">
       <p class="text-sm text-foreground/80">{{ $t('platform.deleteBody') }}</p>

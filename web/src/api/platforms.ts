@@ -7,9 +7,20 @@ export const PLATFORM_NAMES: Record<string, string> = {
   GBAV: 'Game Boy Advance Video',
   GB: 'Game Boy',
   GBC: 'Game Boy Color',
+  PICO8: 'PICO-8',
+  USAGI: 'Usagi',
 }
 
-export const HOME_TAGS = ['GB', 'GBC', 'GBA'] as const
+export const HOME_TAGS = ['GB', 'GBC', 'GBA', 'PICO8', 'USAGI'] as const
+
+/** Systems whose games are carts or code, with no BIOS and no bezel. */
+export const SOFT_TAGS = ['PICO8', 'USAGI']
+export const FOLDER_TAG = 'USAGI'
+
+/** What the file picker offers for a system; undefined offers everything. */
+export function gameFileTypes(tag: string): string | undefined {
+  return { PICO8: '.p8,.png', USAGI: '.usagi' }[tag]
+}
 
 export const VIDEO_TAG = 'GBAV'
 export const VIDEO_HOME = 'GBA'

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Usagi</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #f4f5f9; font: 14px system-ui, sans-serif; }
+      body { display: grid; place-items: center; }
+      canvas {
+        display: block;
+        image-rendering: pixelated;
+        outline: none;
+        width: min(100vw, 100vh * var(--game-aspect, 1.5));
+        height: min(100vh, 100vw / var(--game-aspect, 1.5));
+      }
+      #note { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas" width="240" height="160" tabindex="0"></canvas>
+    <div id="note">Loading…</div>
+    <script>
+      // The page that embeds this one packs a game and posts it here; this page only plays it.
+      // One game per load: to run again the embedding page loads this one afresh.
+      const canvas = document.getElementById('canvas')
+      const note = document.getElementById('note')
+      let started = false
+
+      function aspect() {
+        document.documentElement.style.setProperty('--game-aspect', canvas.width / canvas.height)
+      }
+
+      window.addEventListener('keydown', e => {
+        if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backspace'].includes(e.code)) e.preventDefault()
+      })
+      window.addEventListener('contextmenu', e => e.preventDefault())
+
+      var Module = {
+        canvas,
+        noInitialRun: true,
+        print: text => parent.postMessage({ type: 'usagi-log', text }, location.origin),
+        printErr: text => parent.postMessage({ type: 'usagi-log', text }, location.origin),
+        onRuntimeInitialized() {
+          note.textContent = ''
+          parent.postMessage({ type: 'usagi-ready' }, location.origin)
+        },
+        onAbort(what) {
+          note.textContent = 'The game stopped: ' + what
+        },
+      }
+
+      window.addEventListener('message', e => {
+        if (e.origin !== location.origin || e.source !== parent) return
+        if (e.data?.type !== 'usagi-run' || started) return
+        started = true
+        Module.FS.writeFile('/game.usagi', new Uint8Array(e.data.bundle))
+        if (Module.audioContext?.state === 'suspended') Module.audioContext.resume()
+        try {
+          Module.callMain([])
+        } catch (err) {
+          if (err !== 'unwind') console.error('usagi: main() threw', err)
+        }
+        aspect()
+        canvas.focus()
+      })
+    </script>
+    <script src="usagi.js"></script>
+  </body>
+</html>

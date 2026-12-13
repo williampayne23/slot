@@ -7,11 +7,19 @@ export interface DropdownItem {
   label: string
   icon?: Component
   danger?: boolean
+  /** Starts a new group: a line is drawn above it. */
+  divided?: boolean
   onSelect: () => void
 }
 
 const props = defineProps<{
   items: DropdownItem[]
+  /** Always a menu, even for one item. */
+  menu?: boolean
+  size?: 'default' | 'sm'
+  /** Which edge of the button the menu lines up with. */
+  align?: 'left' | 'right'
+  solid?: boolean
 }>()
 
 const open = ref(false)
@@ -52,7 +60,7 @@ onUnmounted(() => {
 <template>
   <div ref="containerRef" class="relative inline-block">
     <Button
-      v-if="items.length === 1"
+      v-if="items.length === 1 && !menu"
       variant="outline"
       :class="items[0]!.danger ? 'text-destructive' : 'text-foreground'"
       @click="items[0]!.onSelect()"
@@ -62,7 +70,7 @@ onUnmounted(() => {
     </Button>
 
     <template v-else>
-      <Button variant="outline" @click="toggle">
+      <Button :variant="solid ? 'default' : 'outline'" :size="size ?? 'default'" :aria-expanded="open" @click="toggle">
         <slot>
           {{ $t('dialogs.actions') }}
           <ChevronDown class="h-4 w-4" />
@@ -71,12 +79,14 @@ onUnmounted(() => {
 
       <div
         v-if="open"
-        class="absolute right-0 top-full mt-1 z-50 min-w-40 rounded-lg border border-border bg-card shadow-lg py-1"
+        class="absolute top-full mt-1 z-50 min-w-44 max-h-[60vh] overflow-y-auto rounded-lg border border-border bg-card shadow-lg py-1"
+        :class="align === 'left' ? 'left-0' : 'right-0'"
       >
         <button
           v-for="item in items"
           :key="item.label"
-          class="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-muted transition-colors duration-100 cursor-pointer"
+          type="button"
+          class="w-full flex items-center gap-2 whitespace-nowrap px-3 py-2 text-sm text-left hover:bg-muted transition-colors duration-100 cursor-pointer"
           :class="item.danger ? 'text-destructive' : 'text-foreground'"
           @click="select(item)"
         >
