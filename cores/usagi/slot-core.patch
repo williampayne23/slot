@@ -59,10 +59,10 @@ index 1f117c2..e70e7b3 100644
      /// duration; angle is randomized every call.
 diff --git a/src/host.rs b/src/host.rs
 new file mode 100644
-index 0000000..73a7e85
+index 0000000..e7d6161
 --- /dev/null
 +++ b/src/host.rs
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,52 @@
 +//! State shared with a host that embeds the engine (a libretro
 +//! frontend) in place of a window: it paces frames, feeds buttons and
 +//! takes the picture.
@@ -71,6 +71,7 @@ index 0000000..73a7e85
 +
 +static ACTIVE: AtomicBool = AtomicBool::new(false);
 +static DOWN: AtomicU32 = AtomicU32::new(0);
++static WAS: AtomicU32 = AtomicU32::new(0);
 +
 +pub fn active() -> bool {
 +    ACTIVE.load(Ordering::Relaxed)
@@ -85,8 +86,19 @@ index 0000000..73a7e85
 +    DOWN.load(Ordering::Relaxed)
 +}
 +
++/// Sets what is held this frame. What was held before is kept, so a
++/// press can be told from a hold.
 +pub fn set_down(mask: u32) {
-+    DOWN.store(mask, Ordering::Relaxed);
++    WAS.store(DOWN.swap(mask, Ordering::Relaxed), Ordering::Relaxed);
++}
++
++/// The bit of `down` for the host's menu button, which opens and backs
++/// out of the pause menu. It sits above every action's bit.
++pub const MENU: u32 = 1 << 31;
++
++/// What went down this frame: held now and not the frame before.
++pub fn pressed() -> u32 {
++    DOWN.load(Ordering::Relaxed) & !WAS.load(Ordering::Relaxed)
 +}
 +
 +static SAVES: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
@@ -125,10 +137,10 @@ index 1235de0..3f23378 100644
              .checked_sub(1)
 diff --git a/src/libretro.rs b/src/libretro.rs
 new file mode 100644
-index 0000000..b49cf57
+index 0000000..177b090
 --- /dev/null
 +++ b/src/libretro.rs
-@@ -0,0 +1,400 @@
+@@ -0,0 +1,404 @@
 +//! The engine as a libretro core: the frontend loads a project's
 +//! `main.lua`, runs one frame per `retro_run`, and gets the picture as
 +//! XRGB8888 at the game's own size.
@@ -154,6 +166,7 @@ index 0000000..b49cf57
 +const DEVICE_JOYPAD: c_uint = 1;
 +const PAD_B: c_uint = 0;
 +const PAD_Y: c_uint = 1;
++const PAD_START: c_uint = 3;
 +const PAD_UP: c_uint = 4;
 +const PAD_DOWN: c_uint = 5;
 +const PAD_LEFT: c_uint = 6;
@@ -447,6 +460,9 @@ index 0000000..b49cf57
 +            down |= 1 << (action - 1);
 +        }
 +    }
++    if held(PAD_START) {
++        down |= crate::host::MENU;
++    }
 +    crate::host::set_down(down);
 +
 +    CORE.with(|c| {
@@ -555,6 +571,35 @@ index a7d70b7..c2df1e6 100644
 +pub extern "C" fn glfwJoystickIsGamepad(_jid: i32) -> i32 {
 +    0
 +}
+diff --git a/src/pause/inputs.rs b/src/pause/inputs.rs
+index 2855212..d69404a 100644
+--- a/src/pause/inputs.rs
++++ b/src/pause/inputs.rs
+@@ -112,6 +112,24 @@ pub(super) fn read_inputs(
+     pause_open: bool,
+     capturing: bool,
+ ) -> MenuInputs {
++    // A host has no keyboard or pad for raylib to read: it hands over
++    // its own buttons. Its menu button opens the menu and backs out of
++    // every view, as Esc does. It is never Pad Config's reset gesture,
++    // which would leave that view with no way out.
++    if crate::host::active() {
++        let pressed = crate::host::pressed();
++        let on = |action: u32| pressed & (1 << (action - 1)) != 0;
++        return MenuInputs {
++            up: on(ACTION_UP),
++            down: on(ACTION_DOWN),
++            left: on(ACTION_LEFT),
++            right: on(ACTION_RIGHT),
++            btn1: on(ACTION_BTN1),
++            btn2: on(ACTION_BTN2),
++            toggle: pressed & crate::host::MENU != 0,
++            start_press: false,
++        };
++    }
+     let alt_held =
+         rl.is_key_down(KeyboardKey::KEY_LEFT_ALT) || rl.is_key_down(KeyboardKey::KEY_RIGHT_ALT);
+     let enter = rl.is_key_pressed(KeyboardKey::KEY_ENTER) && !alt_held;
 diff --git a/src/save.rs b/src/save.rs
 index 2a40458..ce5a736 100644
 --- a/src/save.rs
@@ -570,7 +615,7 @@ index 2a40458..ce5a736 100644
      // qualifier and organization keep the path short on macOS. We get
      // `~/Library/Application Support/<game_id>` instead of
 diff --git a/src/session.rs b/src/session.rs
-index 8225ec3..02e1962 100644
+index 8225ec3..dd251f5 100644
 --- a/src/session.rs
 +++ b/src/session.rs
 @@ -646,9 +646,11 @@ fn read_config(lua: &Lua, vfs: Option<&dyn VirtualFs>, last_error: &mut Option<S
@@ -706,7 +751,7 @@ index 8225ec3..02e1962 100644
              },
          );
 +        if crate::host::active() {
-+            sampled.merge_host(crate::host::down(), prior_state);
++            sampled.merge_host(crate::host::down() & !crate::host::MENU, prior_state);
 +        }
          // Refresh the swallow mask while the menu is up or just
          // closed; otherwise drain it as the player releases each
