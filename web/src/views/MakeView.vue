@@ -894,7 +894,7 @@ onBeforeRouteLeave(mayLeave)
       </div>
       <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-        <CodeEditor v-if="openKind === 'code'" v-model="text" :plain="!leaf(open!).endsWith('.lua')" :assets="assets" class="flex-1" @jump="jump" @save="save" @run="canPlayHere ? playHere() : run()" />
+        <CodeEditor v-if="openKind === 'code'" v-model="text" :key="leaf(open!).split('.').pop()" :plain="!leaf(open!).endsWith('.lua')" :json="leaf(open!).endsWith('.json')" :assets="assets" class="flex-1" @jump="jump" @save="save" @run="canPlayHere ? playHere() : run()" />
         <div v-else-if="openKind === 'picture'" class="flex-1 overflow-auto p-6 space-y-4">
           <template v-if="same(open, [SPRITES])">
             <template v-if="drawing">

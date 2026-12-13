@@ -15,7 +15,22 @@ import { coloursIn, exists, refAt, refsIn, type AssetRef, type Assets } from '@/
 import { CELL, PALETTE } from '@/lib/sprites'
 import { useI18n } from 'vue-i18n'
 
-const props = defineProps<{ modelValue: string; plain?: boolean; assets?: Assets }>()
+/** JSON, with the names on the left of a colon coloured apart from the text on the right. */
+const json = StreamLanguage.define<null>({
+  name: 'json',
+  startState: () => null,
+  token(stream) {
+    if (stream.eatSpace()) return null
+    if (stream.match(/^"(?:[^"\\]|\\.)*"?/)) return stream.match(/^\s*:/, false) ? 'propertyName' : 'string'
+    if (stream.match(/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/)) return 'number'
+    if (stream.match(/^(?:true|false)\b/)) return 'bool'
+    if (stream.match(/^null\b/)) return 'null'
+    stream.next()
+    return null
+  },
+})
+
+const props = defineProps<{ modelValue: string; plain?: boolean; json?: boolean; assets?: Assets }>()
 const emit = defineEmits<{ 'update:modelValue': [text: string]; save: []; run: []; jump: [ref: AssetRef] }>()
 const { t } = useI18n()
 
@@ -249,6 +264,7 @@ function state(text: string) {
       ]),
       basicSetup,
       indentUnit.of('  '),
+      ...(props.json ? [json] : []),
       ...(props.plain ? [] : [StreamLanguage.define(lua), autocompletion({ override: [names, ownWords] }), links, hover, follow, swatches]),
       oneDark,
       EditorView.theme({
