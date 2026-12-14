@@ -13,7 +13,8 @@
         width: min(100vw, 100vh * var(--game-aspect, 1.5));
         height: min(100vh, 100vw / var(--game-aspect, 1.5));
       }
-      #note { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; }
+      /* The note lies over the whole picture, so clicks have to pass through it to the game. */
+      #note { pointer-events: none; position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; }
     </style>
   </head>
   <body>
@@ -34,6 +35,20 @@
         if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backspace'].includes(e.code)) e.preventDefault()
       })
       window.addEventListener('contextmenu', e => e.preventDefault())
+
+      // The game reads the keyboard from its canvas, so a click anywhere here keeps the keys on it.
+      window.addEventListener('pointerdown', () => setTimeout(() => canvas.focus()))
+
+      // A browser holds sound back until the player does something. The runtime only starts it
+      // on a click; a key press is as good, so the first one starts it too.
+      function unlockSound() {
+        try {
+          window.miniaudio?.unlock?.()
+        } catch {
+        }
+      }
+      window.addEventListener('keydown', unlockSound, true)
+      window.addEventListener('pointerdown', unlockSound, true)
 
       var Module = {
         canvas,
