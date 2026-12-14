@@ -79,6 +79,15 @@ export function regionBetween(a: { col: number; row: number }, b: { col: number;
   return { col, row, cols: Math.abs(a.col - b.col) + 1, rows: Math.abs(a.row - b.row) + 1 }
 }
 
+/**
+ * Where a copy of a region lands when a square is picked for it: its top left on that square,
+ * moved left if it would otherwise hang off the side of the sheet.
+ */
+export function copyTo(from: Region, square: { col: number; row: number }, sheetCols: number): Region {
+  const col = Math.max(0, Math.min(square.col, sheetCols - from.cols))
+  return { col, row: square.row, cols: from.cols, rows: from.rows }
+}
+
 /** The Lua that draws a region: by number for one square, by its place and size for more. */
 export function drawCall(r: Region, sheetCols: number): string {
   if (r.cols === 1 && r.rows === 1) return `gfx.spr(${spriteNumber(r.col, r.row, sheetCols)}, x, y)`

@@ -2,13 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { KEYS, LOUDEST, PITCHES, SCALES, STEPS, WAVES, audible, inScale, noteName, playedSteps, snap, toWav, type Pattern, type ScaleName } from '@/lib/sfx'
 import { speaker } from '@/lib/speaker'
+import { autosave } from '@/lib/autosave'
 import { nameProblem } from '@/lib/make'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
 import { Eraser, Play, Repeat, Square, Trash2 } from 'lucide-vue-next'
 
 const props = defineProps<{ pattern: Pattern; name: string | null; taken: string[]; busy?: boolean; suggest?: string; volume?: number; rate?: number }>()
-const emit = defineEmits<{ save: [name: string, pattern: Pattern]; cancel: [] }>()
+const emit = defineEmits<{ save: [name: string, pattern: Pattern]; autosave: [name: string, pattern: Pattern]; cancel: [] }>()
 
 const COL = 18
 const ROW = 5
@@ -156,6 +157,16 @@ function save() {
   emit('save', props.name ?? title.value, JSON.parse(JSON.stringify(p)))
 }
 
+// A sound that already has a name saves itself a moment after each change. A silent one is
+// left as it was on the card, since a sound with nothing in it cannot be played.
+const saving = autosave(() => {
+  if (props.name !== null && audible(p)) emit('autosave', props.name, JSON.parse(JSON.stringify(p)))
+})
+watch(p, () => {
+  if (props.name !== null) saving.soon()
+}, { deep: true })
+defineExpose({ flush: saving.now })
+
 watch(() => [p.wave, p.speed, p.length, p.key, p.scale], () => {
   changed.value = true
   draw()
@@ -227,8 +238,8 @@ onBeforeUnmount(() => {
       <Button size="sm" variant="outline" :class="erasing ? '!border-primary !bg-border' : ''" :aria-pressed="erasing" @click="erasing = !erasing"><Eraser class="h-3.5 w-3.5" />{{ $t('make.toolEraser') }}</Button>
       <Button size="sm" variant="outline" @click="wipe"><Trash2 class="h-3.5 w-3.5" />{{ $t('make.wipe') }}</Button>
       <span class="w-16 font-mono text-xs text-muted-foreground">{{ hover }}</span>
-      <span class="ml-auto flex gap-2">
-        <Button v-if="name === null || changed" size="sm" variant="ghost" @click="emit('cancel')">{{ $t(name === null ? 'common.cancel' : 'make.undoChanges') }}</Button>
+      <span v-if="name === null" class="ml-auto flex gap-2">
+        <Button size="sm" variant="ghost" @click="emit('cancel')">{{ $t('common.cancel') }}</Button>
         <Button size="sm" :disabled="busy || empty || !changed || problem !== null" @click="save">{{ $t('make.keepSound') }}</Button>
       </span>
     </div>

@@ -1,9 +1,9 @@
-<script setup lang="ts">
+<script lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { basicSetup } from 'codemirror'
 import { EditorState, RangeSetBuilder, StateEffect } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType, hoverTooltip, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view'
-import { indentWithTab } from '@codemirror/commands'
+import { historyField, indentWithTab, redo as redoChange, undo as undoChange } from '@codemirror/commands'
 import { StreamLanguage, indentUnit } from '@codemirror/language'
 import { lua } from '@codemirror/legacy-modes/mode/lua'
 import { oneDark } from '@codemirror/theme-one-dark'
@@ -30,7 +30,15 @@ const json = StreamLanguage.define<null>({
   },
 })
 
-const props = defineProps<{ modelValue: string; plain?: boolean; json?: boolean; assets?: Assets }>()
+/**
+ * Each file's editor as it was left, so its undo history is still there when you come back to
+ * it. Kept only when the text is unchanged since: a file altered elsewhere starts afresh.
+ */
+const left = new Map<string, EditorState>()
+</script>
+
+<script setup lang="ts">
+const props = defineProps<{ modelValue: string; file?: string; plain?: boolean; json?: boolean; assets?: Assets }>()
 const emit = defineEmits<{ 'update:modelValue': [text: string]; save: []; run: []; jump: [ref: AssetRef] }>()
 const { t } = useI18n()
 
@@ -253,10 +261,8 @@ const swatches = ViewPlugin.fromClass(class {
 const host = ref<HTMLDivElement>()
 let view: EditorView | undefined
 
-function state(text: string) {
-  return EditorState.create({
-    doc: text,
-    extensions: [
+function extensions() {
+  return [
       keymap.of([
         { key: 'Mod-s', preventDefault: true, run: () => (emit('save'), true) },
         { key: 'Mod-Enter', preventDefault: true, run: () => (emit('run'), true) },
@@ -283,10 +289,25 @@ function state(text: string) {
         '.cm-asset-row button:hover': { backgroundColor: 'var(--color-border)' },
       }),
       EditorView.updateListener.of(update => {
+        // Only a change to the text is worth keeping: the blank the editor shows while a file loads is not.
+        if (props.file && update.docChanged) left.set(props.file, update.state)
         if (update.docChanged) emit('update:modelValue', update.state.doc.toString())
       }),
-    ],
-  })
+  ]
+}
+
+function state(text: string) {
+  return EditorState.create({ doc: text, extensions: extensions() })
+}
+
+/**
+ * A file as it was left, with its undo history, in this editor. Only the text and the history
+ * are carried over: everything else is made afresh, because what was left may have belonged to
+ * an editor that is gone, and would send what is typed to nobody.
+ */
+function restored(before: EditorState) {
+  const fields = { history: historyField }
+  return EditorState.fromJSON(before.toJSON(fields), { extensions: extensions() }, fields)
 }
 
 onMounted(() => {
@@ -294,7 +315,14 @@ onMounted(() => {
 })
 
 watch(() => props.modelValue, text => {
-  if (view && text !== view.state.doc.toString()) view.setState(state(text))
+  if (!view || text === view.state.doc.toString()) return
+  const before = props.file ? left.get(props.file) : undefined
+  view.setState(before && before.doc.toString() === text ? restored(before) : state(text))
+})
+
+defineExpose({
+  undo: () => { if (view) { undoChange(view); view.focus() } },
+  redo: () => { if (view) { redoChange(view); view.focus() } },
 })
 
 watch(() => props.assets, () => view?.dispatch({ effects: assetsChanged.of(null) }), { deep: true })

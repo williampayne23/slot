@@ -68,3 +68,14 @@ describe('drawing', () => {
     expect(pixelAt(data, 3, 0, 0)[3]).toBe(0)
   })
 })
+
+describe('copying a sprite', () => {
+  it('lands with its top left on the square picked', async () => {
+    const { copyTo } = await import('../sprites')
+    expect(copyTo({ col: 0, row: 0, cols: 1, rows: 1 }, { col: 3, row: 2 }, 8)).toEqual({ col: 3, row: 2, cols: 1, rows: 1 })
+  })
+  it('moves left to stay on the sheet when it is wider than the room there', async () => {
+    const { copyTo } = await import('../sprites')
+    expect(copyTo({ col: 0, row: 0, cols: 2, rows: 2 }, { col: 7, row: 1 }, 8)).toEqual({ col: 6, row: 1, cols: 2, rows: 2 })
+  })
+})

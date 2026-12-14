@@ -29,13 +29,13 @@ import MusicEditor from '@/components/make/MusicEditor.vue'
 import WavPlayer from '@/components/make/WavPlayer.vue'
 import { emptyPattern, emptySong, patternIn, songIn, songToWav, toWav, type Pattern, type Song } from '@/lib/sfx'
 import { addPictures, clearRegion, emptySquare, openSheet, readRegion, sheetCols, toPng, writeRegion } from '@/lib/spriteCanvas'
-import { type Region } from '@/lib/sprites'
+import { copyTo, type Region } from '@/lib/sprites'
 import AssetUse from '@/components/make/AssetUse.vue'
 import { exists, regionOf, type AssetRef, type Assets } from '@/lib/assetRefs'
 import {
   Braces, File, FileCode, FileText, Image, Palette, Type,
-  ArrowLeft, BookOpen, ChevronDown, Eraser, FolderInput, FolderPlus, TextCursorInput, ImagePlus, MonitorPlay, Pencil,
-  Play, Plus, RotateCcw, Save, Square, Trash2, Upload, X,
+  ArrowLeft, BookOpen, ChevronDown, Copy, Eraser, FolderInput, FolderPlus, TextCursorInput, ImagePlus, MonitorPlay, Pencil,
+  Play, Plus, Redo2, RotateCcw, Square, Undo2, Trash2, Upload, X,
 } from 'lucide-vue-next'
 
 const props = defineProps<{ game?: string }>()
@@ -51,6 +51,7 @@ const parts = computed(() => sectionRows(entries.value, closed.value))
 const open = ref<string[] | null>(null)
 const text = ref('')
 const stored = ref('')
+const editor = ref<{ undo: () => void; redo: () => void }>()
 const picture = ref<string | null>(null)
 const audio = ref<string | null>(null)
 /** The sound being drawn: a new one when it has no name yet. */
@@ -221,6 +222,7 @@ function clearPicture() {
 async function show(path: string[]) {
   if (!same(open.value, path)) {
     sprite.value = null
+    copying.value = null
     drawing.value = null
   }
   const game = props.game
@@ -263,18 +265,37 @@ async function enter() {
   if (files.value.some(f => same(f, [MAIN]))) await show([MAIN])
 }
 
-async function save(): Promise<boolean> {
+async function write(): Promise<boolean> {
   const game = props.game
   const path = open.value
   if (!game || !path || !dirty.value) return true
   const body = text.value
-  const done = await attempt(async () => {
+  try {
     await writeFile('fs', [...GAMES, game, ...path.slice(0, -1)], leaf(path), body)
-    return true
-  })
-  if (done && same(open.value, path)) stored.value = body
-  return done === true
+  } catch (e) {
+    toast(t('make.failed', { why: e instanceof Error ? e.message : String(e) }))
+    return false
+  }
+  if (same(open.value, path)) stored.value = body
+  return true
 }
+
+/** Saves go one after another, so an older one never lands on top of a newer one. */
+let saving: Promise<boolean> = Promise.resolve(true)
+let saveSoon: ReturnType<typeof setTimeout> | undefined
+
+/** Saves the open file now. True when what is on the card matches what is on the screen. */
+function save(): Promise<boolean> {
+  clearTimeout(saveSoon)
+  saving = saving.then(write, write)
+  return saving
+}
+
+// Code saves itself a moment after the typing stops, and before anything else is opened.
+watch(text, () => {
+  clearTimeout(saveSoon)
+  if (dirty.value) saveSoon = setTimeout(save, 700)
+})
 
 async function run() {
   const game = props.game
@@ -326,9 +347,10 @@ async function stop() {
   if (next) status.value = next
 }
 
+/** Whether the open file can be left: it is saved first, and only a save that fails keeps you there. */
 async function mayLeave() {
-  if (!dirty.value || !open.value) return true
-  return confirm({ title: t('make.leave', { name: leaf(open.value) }), confirmLabel: t('make.delete'), destructive: true })
+  await settle()
+  return save()
 }
 
 async function create() {
@@ -436,6 +458,26 @@ async function clearSprite() {
 }
 
 /** Opens the picked squares to draw in, or the first empty square when none is picked. */
+/** The sprite being copied, while a square is being picked for the copy. */
+const copying = ref<Region | null>(null)
+
+/** A square picked on the sheet: the place for the copy when one is being made, the selection otherwise. */
+async function pickSprite(region: Region | null) {
+  const from = copying.value
+  const game = props.game
+  if (!from || !game) {
+    sprite.value = region
+    return
+  }
+  if (!region) return
+  copying.value = null
+  await attempt(async () => {
+    const sheet = await currentSheet(game)
+    const to = copyTo(from, region, sheetCols(sheet))
+    await storeAndSelect(game, writeRegion(sheet, to, readRegion(sheet, from).pixels), to)
+  })
+}
+
 async function draw() {
   const game = props.game
   if (!game) return
@@ -448,16 +490,52 @@ async function draw() {
   })
 }
 
-async function keepDrawing(pixels: ImageData) {
+/** Whichever of the sprite, sound and music editors is showing, to have it save before it is left. */
+const assetEditor = ref<{ flush: () => void }>()
+/** The editors' own saves, one after another, so two never write the same file at once. */
+let assetSaving: Promise<unknown> = Promise.resolve()
+
+function quietly(job: () => Promise<unknown>) {
+  assetSaving = assetSaving.then(job).catch(e => toast(t('make.failed', { why: e instanceof Error ? e.message : String(e) })))
+  return assetSaving
+}
+
+/** Has the editor that is showing save what it has, and waits for it to reach the card. */
+async function settle() {
+  assetEditor.value?.flush()
+  await assetSaving
+}
+
+function autosaveDrawing(pixels: ImageData) {
   const game = props.game
   const at = drawing.value?.region
   if (!game || !at) return
-  const kept = await attempt(async () => {
+  quietly(async () => {
     const sheet = writeRegion(await currentSheet(game), at, pixels)
-    await storeAndSelect(game, sheet, at)
-    return true
+    await writeFile('fs', [...GAMES, game], SPRITES, await toPng(sheet))
+    cols.value = sheetCols(sheet)
+    await loadSheet(game)
   })
-  if (kept) drawing.value = null
+}
+
+async function doneDrawing() {
+  await settle()
+  drawing.value = null
+  await loadFiles()
+  await show([SPRITES])
+}
+
+function autosaveSound(name: string, pattern: Pattern) {
+  const game = props.game
+  if (!game) return
+  quietly(() => writeFile('fs', [...GAMES, game, SOUNDS], `${name}.wav`, new Blob([toWav(pattern) as BlobPart], { type: 'audio/wav' })))
+}
+
+function autosaveMusic(name: string, song: Song) {
+  const game = props.game
+  const sounds = arranging.value?.sounds
+  if (!game || !sounds) return
+  quietly(() => writeFile('fs', [...GAMES, game, MUSIC], `${name}.wav`, new Blob([songToWav(song, sounds) as BlobPart], { type: 'audio/wav' })))
 }
 
 const soundNames = computed(() => files.value.filter(f => within(f, SOUNDS) && /\.wav$/i.test(leaf(f))).map(f => stem(leaf(f))))
@@ -908,7 +986,7 @@ onBeforeRouteLeave(mayLeave)
         <h1 class="min-w-0 truncate text-lg font-bold">
           {{ game }}<span v-if="open" class="font-normal text-muted-foreground"> / {{ open.join('/') }}</span>
         </h1>
-        <span v-if="dirty" class="text-sm text-warn">{{ $t('make.unsaved') }}</span>
+        <span v-if="dirty" class="text-sm text-muted-foreground">{{ $t('make.saving') }}</span>
         <span v-else-if="status.starting" class="text-sm text-muted-foreground">{{ $t('make.starting') }}</span>
         <span v-else-if="live" class="text-sm text-emerald-400">{{ $t('make.running') }}</span>
         <span v-else-if="status.error" class="text-sm text-destructive">{{ status.error }}</span>
@@ -920,7 +998,10 @@ onBeforeRouteLeave(mayLeave)
             :title="$t('make.docsHint')"
             class="mr-1 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
           ><BookOpen class="h-4 w-4" />{{ $t('make.docs') }}</a>
-          <Button variant="outline" :disabled="busy || !dirty" @click="save"><Save class="h-4 w-4" />{{ $t('make.save') }}</Button>
+          <template v-if="openKind === 'code'">
+            <Button variant="outline" class="!px-2.5" :title="$t('make.undo')" :aria-label="$t('make.undo')" @click="editor?.undo()"><Undo2 class="h-4 w-4" /></Button>
+            <Button variant="outline" class="!px-2.5" :title="$t('make.redo')" :aria-label="$t('make.redo')" @click="editor?.redo()"><Redo2 class="h-4 w-4" /></Button>
+          </template>
           <Button v-if="live" variant="outline" :disabled="busy" @click="stop"><Square class="h-4 w-4" />{{ $t('make.stop') }}</Button>
           <Button v-if="canPlayHere" variant="outline" :disabled="busy" :title="$t('make.runHint')" @click="run"><Play class="h-4 w-4" />{{ $t('make.runOnHandheld') }}</Button>
           <Button v-if="canPlayHere" :disabled="busy" :title="$t('make.playHereHint')" @click="playHere"><MonitorPlay class="h-4 w-4" />{{ $t('make.playHere') }}</Button>
@@ -929,20 +1010,22 @@ onBeforeRouteLeave(mayLeave)
       </div>
       <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-        <CodeEditor v-if="openKind === 'code'" v-model="text" :key="leaf(open!).split('.').pop()" :plain="!leaf(open!).endsWith('.lua')" :json="leaf(open!).endsWith('.json')" :assets="assets" class="flex-1" @jump="jump" @save="save" @run="canPlayHere ? playHere() : run()" />
+        <CodeEditor v-if="openKind === 'code'" ref="editor" v-model="text" :file="`${game}/${open!.join('/')}`" :key="leaf(open!).split('.').pop()" :plain="!leaf(open!).endsWith('.lua')" :json="leaf(open!).endsWith('.json')" :assets="assets" class="flex-1" @jump="jump" @save="save" @run="canPlayHere ? playHere() : run()" />
         <div v-else-if="openKind === 'picture'" class="flex-1 overflow-auto p-6 space-y-4">
           <template v-if="same(open, [SPRITES])">
             <template v-if="drawing">
-              <SpriteEditor :key="JSON.stringify(drawing.region)" :pixels="drawing.pixels" :busy="busy" @save="keepDrawing" @cancel="drawing = null" />
+              <SpriteEditor ref="assetEditor" :key="JSON.stringify(drawing.region)" :pixels="drawing.pixels" :busy="busy" @save="autosaveDrawing" @done="doneDrawing" />
             </template>
             <template v-else>
               <div class="flex flex-wrap items-center gap-2">
                 <Button size="sm" :disabled="busy" @click="draw"><Pencil class="h-4 w-4" />{{ sprite ? $t('make.drawSprite') : $t('make.drawNew') }}</Button>
                 <Button size="sm" variant="outline" :disabled="busy" :title="$t('make.addSpriteHint')" @click="choose('.png')"><ImagePlus class="h-4 w-4" />{{ $t('make.addSprite') }}</Button>
                 <Button size="sm" variant="outline" :disabled="busy" @click="chooseSheet"><Upload class="h-3.5 w-3.5" />{{ $t('make.replaceSheet') }}</Button>
+                <Button v-if="sprite" size="sm" variant="outline" :class="copying ? '!border-primary !bg-border' : ''" :aria-pressed="!!copying" :disabled="busy" @click="copying = copying ? null : sprite"><Copy class="h-3.5 w-3.5" />{{ $t('make.copySprite') }}</Button>
                 <Button v-if="sprite" size="sm" variant="outline" :disabled="busy" @click="clearSprite"><Eraser class="h-3.5 w-3.5" />{{ $t('make.clearSprite') }}</Button>
               </div>
-              <SpriteSheet v-model:selected="sprite" :src="picture" @cols="cols = $event" />
+              <p v-if="copying" class="text-sm text-primary">{{ $t('make.copyWhere') }}</p>
+              <SpriteSheet :selected="sprite" :src="picture" @update:selected="pickSprite" @cols="cols = $event" />
               <AssetUse v-if="sprite" :sprite="{ region: sprite, cols, sheet: picture }" />
               <p class="text-sm text-muted-foreground">{{ $t('make.drawHint') }} {{ $t('make.spritesNote') }}</p>
               <p class="text-sm text-muted-foreground">{{ $t('make.addSpriteHint') }}</p>
@@ -960,9 +1043,11 @@ onBeforeRouteLeave(mayLeave)
             :busy="busy"
             :volume="hearing.volume"
             :rate="hearing.pitch"
+            ref="assetEditor"
             @save="keepMusic"
+            @autosave="autosaveMusic"
             @open="name => pick([SOUNDS, `${name}.wav`])"
-            @cancel="arranging.name === null ? (arranging = null) : editorRound++"
+            @cancel="arranging = null"
           />
           <AssetUse v-if="arranging.name !== null" :key="arranging.name" :music="arranging.name" @hear="hearing = $event" />
         </div>
@@ -976,8 +1061,10 @@ onBeforeRouteLeave(mayLeave)
             :busy="busy"
             :volume="hearing.volume"
             :rate="hearing.pitch"
+            ref="assetEditor"
             @save="keepSound"
-            @cancel="composing.name === null ? (composing = null) : editorRound++"
+            @autosave="autosaveSound"
+            @cancel="composing = null"
           />
           <AssetUse v-if="composing.name !== null" :key="composing.name" :sound="composing.name" @hear="hearing = $event" />
         </div>

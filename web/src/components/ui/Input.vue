@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { nextTick, onMounted, ref } from 'vue'
 import { cn } from '@/lib/utils'
 
-defineProps<{
+const props = defineProps<{
+  /** Puts the cursor here when it appears. The plain attribute does nothing for a box added after the page loaded. */
+  autofocus?: boolean
   class?: string
   modelValue?: string
   type?: string
@@ -9,10 +12,16 @@ defineProps<{
 }>()
 
 defineEmits<{ 'update:modelValue': [value: string] }>()
+
+const box = ref<HTMLInputElement>()
+onMounted(() => {
+  if (props.autofocus) nextTick(() => box.value?.focus())
+})
 </script>
 
 <template>
   <input
+    ref="box"
     :type="type ?? 'text'"
     :value="modelValue"
     :placeholder="placeholder"

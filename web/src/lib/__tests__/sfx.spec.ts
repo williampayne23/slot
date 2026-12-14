@@ -103,6 +103,16 @@ describe('music made of sounds', () => {
     expect(rowSeconds(song, sounds)[0]).toBeCloseTo((2 * per) / RATE)
     expect(songIn(songToWav(song, sounds))).toEqual(song)
   })
+  it('plays a channel as loud as it is set, and remembers the setting', () => {
+    const sounds = { long: long() }
+    const full = renderSong({ rows: [['long', null, null, null]] }, sounds)
+    const song = { rows: [['long', null, null, null]], volumes: [0.5, 1, 1, 1] }
+    const half = renderSong(song, sounds)
+    const peak = (s: Float32Array) => Math.max(...s.map(Math.abs))
+    expect(peak(half)).toBeCloseTo(peak(full) / 2, 3)
+    expect(renderSong({ ...song, volumes: [0, 1, 1, 1] }, sounds).every(v => v === 0)).toBe(true)
+    expect(songIn(songToWav(song, sounds))).toEqual(song)
+  })
   it('saves as a WAV that remembers its rows', () => {
     const song = { rows: [['long', null, null, null], ['long', 'long', null, null]] }
     const file = songToWav(song, { long: long() })

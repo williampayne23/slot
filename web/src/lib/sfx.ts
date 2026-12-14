@@ -184,11 +184,19 @@ export const CHANNELS = 4
 
 /**
  * Music: rows played one after another, each up to four sounds, by name, played together.
- * `off` marks sounds that are switched off: still chosen, but not played.
+ * `off` marks sounds that are switched off: still chosen, but not played. `volumes` is how
+ * loud each channel is through the whole tune, 0 to 1; a channel left out is at full.
  */
 export interface Song {
   rows: (string | null)[][]
   off?: boolean[][]
+  volumes?: number[]
+}
+
+/** How loud a channel of a song is, 0 to 1. */
+export function channelVolume(song: Song, channel: number): number {
+  const v = song.volumes?.[channel]
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1
 }
 
 export function emptySong(): Song {
@@ -221,13 +229,16 @@ export function rowSeconds(song: Song, sounds: Record<string, Pattern>, rate = R
  * fill the row. A name with no sound to it is silent.
  */
 export function renderSong(song: Song, sounds: Record<string, Pattern>, rate = RATE): Float32Array {
-  const rows = song.rows.map((row, r) => row.map((_, c) => playing(song, r, c, sounds)).filter(p => p !== null).map(p => render(p, rate)))
-  const lengths = rows.map(row => Math.max(0, ...row.map(s => s.length)))
+  const rows = song.rows.map((row, r) => row
+    .map((_, c) => ({ sound: playing(song, r, c, sounds), gain: channelVolume(song, c) }))
+    .filter(part => part.sound !== null)
+    .map(part => ({ samples: render(part.sound!, rate), gain: part.gain })))
+  const lengths = rows.map(row => Math.max(0, ...row.map(part => part.samples.length)))
   const out = new Float32Array(lengths.reduce((a, b) => a + b, 0))
   let at = 0
   rows.forEach((row, r) => {
-    for (const samples of row) {
-      for (let i = 0; i < lengths[r]!; i++) out[at + i]! += samples[i % samples.length]! * 0.7
+    for (const { samples, gain } of row) {
+      for (let i = 0; i < lengths[r]!; i++) out[at + i]! += samples[i % samples.length]! * 0.7 * gain
     }
     at += lengths[r]!
   })

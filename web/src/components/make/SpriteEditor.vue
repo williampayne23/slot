@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { autosave } from '@/lib/autosave'
 import { computed, onMounted, ref, watch } from 'vue'
 import { CELL, CLEAR, PALETTE, fill, flipAcross, paint, pixelAt, type Rgba } from '@/lib/sprites'
 import Button from '@/components/ui/Button.vue'
 import { Eraser, FlipHorizontal2, PaintBucket, Pencil, Pipette, Trash2, Undo2 } from 'lucide-vue-next'
 
 const props = defineProps<{ pixels: ImageData; busy?: boolean }>()
-const emit = defineEmits<{ save: [pixels: ImageData]; cancel: [] }>()
+const emit = defineEmits<{ save: [pixels: ImageData]; done: [] }>()
 
 type Tool = 'pencil' | 'eraser' | 'fill' | 'pick'
 const TOOLS: { tool: Tool; icon: typeof Pencil; label: string }[] = [
@@ -38,6 +39,8 @@ const gridStyle = computed(() => ({
 function draw() {
   const image = new ImageData(new Uint8ClampedArray(data), width, height)
   for (const c of [canvas.value, small.value]) c?.getContext('2d')?.putImageData(image, 0, 0)
+  // Every change to the picture is drawn, so this is where a change is seen and saved soon after.
+  if (changed.value) saving.soon()
 }
 
 function remember() {
@@ -110,9 +113,14 @@ function keys(e: KeyboardEvent) {
   }
 }
 
-function save() {
-  emit('save', new ImageData(new Uint8ClampedArray(data), width, height))
+const saving = autosave(() => emit('save', new ImageData(new Uint8ClampedArray(data), width, height)))
+
+function done() {
+  saving.now()
+  emit('done')
 }
+
+defineExpose({ flush: saving.now })
 
 onMounted(draw)
 watch(() => props.pixels, () => draw())
@@ -186,8 +194,7 @@ watch(() => props.pixels, () => draw())
       </div>
 
       <div class="flex gap-2">
-        <Button :disabled="busy || !changed" @click="save">{{ $t('make.keepSprite') }}</Button>
-        <Button variant="ghost" @click="emit('cancel')">{{ $t('common.cancel') }}</Button>
+        <Button @click="done">{{ $t('make.doneSprite') }}</Button>
       </div>
     </div>
   </div>

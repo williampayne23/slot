@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { CHANNELS, noteName, playedSteps, playing, renderSong, rowSeconds, songToWav, stepSeconds, toWav, type Pattern, type Song } from '@/lib/sfx'
+import { CHANNELS, channelVolume, noteName, playedSteps, playing, renderSong, rowSeconds, songToWav, stepSeconds, toWav, type Pattern, type Song } from '@/lib/sfx'
 import { speaker } from '@/lib/speaker'
+import { autosave } from '@/lib/autosave'
 import { nameProblem } from '@/lib/make'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
 import { ArrowDown, ArrowUp, Copy, Pencil, Play, Plus, Repeat, Square, Volume2, X } from 'lucide-vue-next'
 
 const props = defineProps<{ song: Song; name: string | null; sounds: Record<string, Pattern>; taken: string[]; busy?: boolean; volume?: number; rate?: number }>()
-const emit = defineEmits<{ save: [name: string, song: Song]; cancel: []; open: [sound: string] }>()
+const emit = defineEmits<{ save: [name: string, song: Song]; autosave: [name: string, song: Song]; cancel: []; open: [sound: string] }>()
 
 /** One row as it is edited: the sound chosen for each channel, and whether it is switched off. */
 interface Line { names: (string | null)[]; off: boolean[] }
@@ -17,6 +18,8 @@ const lines = reactive<Line[]>(props.song.rows.map((row, r) => ({
   names: [...row],
   off: row.map((_, c) => !!props.song.off?.[r]?.[c]),
 })))
+/** How loud each channel is through the whole tune, 0 to 100. */
+const volumes = reactive(Array.from({ length: CHANNELS }, (_, c) => Math.round(channelVolume(props.song, c) * 100)))
 const title = ref(props.name ?? '')
 const looping = ref(true)
 const changed = ref(props.name === null)
@@ -27,6 +30,7 @@ const chosen = ref(0)
 function songOf(from: Line[]): Song {
   const song: Song = { rows: from.map(l => [...l.names]) }
   if (from.some(l => l.off.some(Boolean))) song.off = from.map(l => [...l.off])
+  if (volumes.some(v => v !== 100)) song.volumes = volumes.map(v => v / 100)
   return song
 }
 
@@ -173,6 +177,17 @@ function save() {
   emit('save', props.name ?? title.value, songOf(lines))
 }
 
+// Music that already has a name saves itself a moment after each change, unless nothing in it plays.
+const saving = autosave(() => {
+  if (props.name === null || empty.value) return
+  emit('autosave', props.name, songOf(lines))
+  changed.value = false
+})
+watch([lines, volumes], () => {
+  if (props.name !== null) saving.soon()
+}, { deep: true })
+defineExpose({ flush: saving.now })
+
 function seconds(s: number) {
   return `${s.toFixed(1)}s`
 }
@@ -204,7 +219,22 @@ const icon = 'flex h-6 w-6 shrink-0 items-center justify-center rounded text-mut
         <thead>
           <tr class="border-b border-border text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             <th class="w-16 px-3 py-2">#</th>
-            <th v-for="c in CHANNELS" :key="c" class="px-1.5 py-2">{{ $t('make.musicChannel', { n: c }) }}</th>
+            <th v-for="c in CHANNELS" :key="c" class="px-1.5 py-2">
+              <div class="flex items-center gap-2">
+                <span class="shrink-0">{{ $t('make.musicChannel', { n: c }) }}</span>
+                <input
+                  v-model.number="volumes[c - 1]"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  class="h-1 min-w-0 flex-1 cursor-pointer accent-primary"
+                  :title="$t('make.musicVolume', { n: c, percent: volumes[c - 1] })"
+                  :aria-label="$t('make.musicVolume', { n: c, percent: volumes[c - 1] })"
+                  @change="edited"
+                >
+              </div>
+            </th>
             <th class="w-14 px-2 py-2 text-right font-mono normal-case tracking-normal">{{ seconds(startOf(lines.length)) }}</th>
             <th class="w-28"></th>
           </tr>
@@ -289,8 +319,8 @@ const icon = 'flex h-6 w-6 shrink-0 items-center justify-center rounded text-mut
       </Button>
       <Button size="sm" variant="outline" :class="looping ? '!border-primary !bg-border' : ''" :aria-pressed="looping" @click="looping = !looping; heard?.what === 'song' && playFrom(0, now)"><Repeat class="h-3.5 w-3.5" />{{ $t('make.soundLoop') }}</Button>
       <Button size="sm" variant="outline" @click="addRow"><Plus class="h-3.5 w-3.5" />{{ $t('make.addRow') }}</Button>
-      <span class="ml-auto flex gap-2">
-        <Button v-if="name === null || changed" size="sm" variant="ghost" @click="emit('cancel')">{{ $t(name === null ? 'common.cancel' : 'make.undoChanges') }}</Button>
+      <span v-if="name === null" class="ml-auto flex gap-2">
+        <Button size="sm" variant="ghost" @click="emit('cancel')">{{ $t('common.cancel') }}</Button>
         <Button size="sm" :disabled="busy || empty || !changed || problem !== null" @click="save">{{ $t('make.keepSound') }}</Button>
       </span>
     </div>
