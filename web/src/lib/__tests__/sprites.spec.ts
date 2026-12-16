@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blockFor, drawCall, fill, findSpace, fitInCell, flipAcross, pixelAt, regionBetween, spriteNumber, usedCells } from '../sprites'
+import { blockFor, drawCall, fill, findSpace, fitInCell, flipAcross, pixelAt, regionBetween, spriteNumber, usedCells, clearBox, cutOut, flipDown, stamp } from '../sprites'
 
 function sheet(cols: number, rows: number, drawn: [number, number][]) {
   const width = cols * 16
@@ -77,5 +77,35 @@ describe('copying a sprite', () => {
   it('moves left to stay on the sheet when it is wider than the room there', async () => {
     const { copyTo } = await import('../sprites')
     expect(copyTo({ col: 0, row: 0, cols: 2, rows: 2 }, { col: 7, row: 1 }, 8)).toEqual({ col: 6, row: 1, cols: 2, rows: 2 })
+  })
+})
+
+describe('working on a part of a picture', () => {
+  // A 4 by 3 picture whose pixels are numbered 1 to 12 in their red.
+  const picture = () => {
+    const data = new Uint8ClampedArray(4 * 3 * 4)
+    for (let i = 0; i < 12; i++) data.set([i + 1, 0, 0, 255], i * 4)
+    return data
+  }
+  const reds = (data: Uint8ClampedArray) => [...data].filter((_, i) => i % 4 === 0)
+
+  it('cuts a part out, clear where it hangs over the edge', () => {
+    expect(reds(cutOut(picture(), 4, 3, { x: 1, y: 1, w: 2, h: 2 }))).toEqual([6, 7, 10, 11])
+    expect(reds(cutOut(picture(), 4, 3, { x: 3, y: 2, w: 2, h: 2 }))).toEqual([12, 0, 0, 0])
+  })
+  it('rubs a part out and lays a piece down, keeping what its clear pixels cover', () => {
+    const data = picture()
+    const piece = cutOut(data, 4, 3, { x: 0, y: 0, w: 2, h: 1 })
+    clearBox(data, 4, 3, { x: 0, y: 0, w: 2, h: 1 })
+    expect(reds(data).slice(0, 4)).toEqual([0, 0, 3, 4])
+    piece.fill(0, 4)
+    stamp(data, 4, 3, piece, { x: 3, y: 2, w: 2, h: 1 })
+    stamp(data, 4, 3, piece, { x: 1, y: 1, w: 2, h: 1 })
+    expect(reds(data)).toEqual([0, 0, 3, 4, 5, 1, 7, 8, 9, 10, 11, 1])
+  })
+  it('flips top to bottom', () => {
+    const data = picture()
+    flipDown(data, 4, 3)
+    expect(reds(data)).toEqual([9, 10, 11, 12, 5, 6, 7, 8, 1, 2, 3, 4])
   })
 })

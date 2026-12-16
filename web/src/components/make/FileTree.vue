@@ -132,7 +132,7 @@ const tool = 'rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-f
               !row.dir && open && key(open) === key(row.path) ? 'bg-border text-foreground' : 'text-muted-foreground hover:text-foreground',
               over === key(row.path) ? 'outline-2 outline-dashed outline-primary -outline-offset-2' : '',
             ]"
-            :style="{ paddingLeft: `${10 + row.depth * 14}px` }"
+            :style="{ paddingLeft: `${4 + (row.depth + 1) * 16}px` }"
             :draggable="!fixed(row)"
             @click="row.dir ? emit('toggle', row.path) : emit('pick', row.path)"
             @dragstart="dragged($event, row)"

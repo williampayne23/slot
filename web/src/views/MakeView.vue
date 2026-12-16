@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  buildPath, createFolder, deleteFile, imageBlob, listFiles, moveFile, playing, readBytes, readText, runGame, stopGame, writeFile,
+  buildPath, createFolder, deleteFile, imageBlob, listFiles, moveFile, playing, readBytes, readText, runGame, stopGame, writeFile as writeToCard,
   type Playing,
 } from '@/api/client'
 import {
@@ -17,7 +17,9 @@ import FileTree from '@/components/make/FileTree.vue'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import { confirm } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
-import { bundle, bundled } from '@/lib/usagiBundle'
+import { bundled, nameSaves } from '@/lib/usagiBundle'
+import StateTree, { STATE_ACTIONS, type StatePath } from '@/components/make/StateTree.vue'
+import { laidOut, partAt, savable } from '@/lib/stateFile'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
 import Modal from '@/components/ui/Modal.vue'
@@ -31,10 +33,10 @@ import { emptyPattern, emptySong, patternIn, songIn, songToWav, toWav, type Patt
 import { addPictures, clearRegion, emptySquare, openSheet, readRegion, sheetCols, toPng, writeRegion } from '@/lib/spriteCanvas'
 import { copyTo, type Region } from '@/lib/sprites'
 import AssetUse from '@/components/make/AssetUse.vue'
-import { exists, regionOf, type AssetRef, type Assets } from '@/lib/assetRefs'
+import { dataMeant, exists, regionOf, type AssetRef, type Assets } from '@/lib/assetRefs'
 import {
   Braces, File, FileCode, FileText, Image, Palette, Type,
-  ArrowLeft, BookOpen, ChevronDown, Copy, Eraser, FolderInput, FolderPlus, TextCursorInput, ImagePlus, MonitorPlay, Pencil,
+  ArrowLeft, BookOpen, ChevronDown, Copy, Eraser, FolderInput, FolderPlus, TextCursorInput, ImagePlus, Camera, MonitorPlay, Pause, StepForward, Pencil,
   Play, Plus, Redo2, RotateCcw, Square, Undo2, Trash2, Upload, X,
 } from 'lucide-vue-next'
 
@@ -51,7 +53,7 @@ const parts = computed(() => sectionRows(entries.value, closed.value))
 const open = ref<string[] | null>(null)
 const text = ref('')
 const stored = ref('')
-const editor = ref<{ undo: () => void; redo: () => void }>()
+const editor = ref<{ undo: () => void; redo: () => void; goTo: (line: number) => void }>()
 const picture = ref<string | null>(null)
 const audio = ref<string | null>(null)
 /** The sound being drawn: a new one when it has no name yet. */
@@ -151,6 +153,7 @@ const assets = computed<Assets>(() => ({
   sounds: soundNames.value,
   music: musicNames.value,
   code: files.value.filter(f => leaf(f).endsWith('.lua') && !same(open.value, f)).map(f => stem(f.join('.'))),
+  data: files.value.filter(f => f.length > 1 && f[0] === DATA).map(f => f.slice(1).join('/')),
   sheet: sheet.value,
 }))
 
@@ -162,8 +165,12 @@ async function jump(to: AssetRef) {
     if (sheet.value) sprite.value = regionOf(to, Math.max(1, Math.floor(sheet.value.width / 16)))
   } else if (!exists(to, assets.value)) {
     if (to.kind === 'sound') await newSound(to.name)
+    const meant = to.kind === 'data' ? dataMeant(to.name, assets.value) : null
+    if (meant) await show([DATA, ...meant.split('/')])
   } else if (to.kind === 'sound') {
     await show([SOUNDS, `${to.name}.wav`])
+  } else if (to.kind === 'data') {
+    await show([DATA, ...to.name.split('/')])
   } else if (to.kind === 'music') {
     const file = files.value.find(f => within(f, MUSIC) && stem(leaf(f)) === to.name)
     if (file) await show(file)
@@ -308,7 +315,277 @@ const PLAYER = '/usagi/play.html'
 const canPlayHere = ref(false)
 const playRound = ref(0)
 const playFrame = ref<HTMLIFrameElement>()
-let packed: Uint8Array | null = null
+let packed: Map<string, Uint8Array> | null = null
+/** Whether the game in the player has been handed its files and is running. */
+let running = false
+/** The running game's State table, as the player last reported it. */
+const playState = ref<unknown>(undefined)
+/** The labels of the buttons the running game asked for with `usagi.button`. */
+const playButtons = ref<string[]>([])
+/** Which of the two things under the game is showing. */
+const playTab = ref<'state' | 'console'>('state')
+/** An error was printed while the console was out of sight, so its tab is marked. */
+const unseenErrors = ref(false)
+watch(playTab, tab => {
+  if (tab !== 'console') return
+  unseenErrors.value = false
+  nextTick(() => logBox.value?.scrollTo({ top: logBox.value.scrollHeight }))
+})
+
+/**
+ * Puts text on the clipboard. The page is plain http when it comes from the handheld, where a
+ * browser gives no clipboard to ask for, so the old way, copying out of a text box, backs it up.
+ */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+  }
+  const box = document.createElement('textarea')
+  box.value = text
+  box.style.cssText = 'position:fixed;top:0;left:0;opacity:0'
+  document.body.appendChild(box)
+  box.select()
+  let done = false
+  try {
+    done = document.execCommand('copy')
+  } catch {
+  }
+  box.remove()
+  return done
+}
+
+/** Presses one of the running game's own buttons, which calls the function it was given. */
+function pressButton(label: string) {
+  playFrame.value?.contentWindow?.postMessage({ type: 'usagi-press', label }, location.origin)
+  toGame()
+}
+
+/** Hands the keyboard to the game in the player. */
+function toGame() {
+  playFrame.value?.focus()
+  playFrame.value?.contentDocument?.getElementById('canvas')?.focus()
+}
+
+/**
+ * What the game has printed, newest last. A line printed again and again, as one in _update is
+ * sixty times a second, is counted on one row instead of filling the list.
+ */
+/** `parts` are the values of one print call, when the runtime wrote them out whole: a table among them can be opened. */
+interface LogLine { id: number; text: string; times: number; kind: 'said' | 'engine' | 'error'; parts?: unknown[]; at?: CodePlace }
+/** A line of one of the game's files that an error or its traceback names. */
+interface CodePlace { file: string; line: number }
+const placeIn = (text: string): CodePlace | undefined => {
+  const m = text.match(/\[string "\/game\/([^"]+)"\]:(\d+)/)
+  return m ? { file: m[1]!, line: Number(m[2]) } : undefined
+}
+/** Where the running game last went wrong, to be marked in the editor. */
+const playError = ref<(CodePlace & { message: string }) | null>(null)
+const runError = computed(() => (playError.value && open.value && playError.value.file === open.value.join('/') ? playError.value : null))
+
+async function goToLine(at: CodePlace) {
+  const path = at.file.split('/')
+  if (!same(open.value, path)) {
+    if (!(await mayLeave())) return
+    await show(path)
+    await nextTick()
+  }
+  editor.value?.goTo(at.line)
+}
+
+/** Runs a line of Lua typed at the console in the running game. What it works out is printed. */
+const typing = ref('')
+const asked = ref<string[]>([])
+let askedAt = 0
+function runTyped() {
+  const code = typing.value.trim()
+  if (!code) return
+  if (asked.value[asked.value.length - 1] !== code) asked.value = [...asked.value, code].slice(-50)
+  askedAt = asked.value.length
+  typing.value = ''
+  hear(`\x02${code}`)
+  playFrame.value?.contentWindow?.postMessage({ type: 'usagi-eval', code }, location.origin)
+}
+/** Up and down go through what was typed before. */
+function recall(by: number) {
+  if (!asked.value.length) return
+  askedAt = Math.max(0, Math.min(asked.value.length, askedAt + by))
+  typing.value = asked.value[askedAt] ?? ''
+}
+
+/**
+ * Save states: the game's State as it was at a moment, to go back to. They are kept by this
+ * browser for each game, so one taken at a hard spot is still there after the code is changed.
+ */
+interface SaveState { id: number; name: string; text: string }
+const saveStates = ref<SaveState[]>([])
+const statesKey = () => `slot.make.states.${props.game}`
+function loadSaveStates() {
+  try {
+    saveStates.value = JSON.parse(localStorage.getItem(statesKey()) ?? '[]')
+  } catch {
+    saveStates.value = []
+  }
+}
+function keepSaveStates() {
+  try {
+    localStorage.setItem(statesKey(), JSON.stringify(saveStates.value))
+  } catch {
+  }
+}
+function takeSaveState() {
+  playFrame.value?.contentWindow?.postMessage({ type: 'usagi-snap', id: Date.now() }, location.origin)
+}
+function gotSaveState(id: number, text: string) {
+  const used = new Set(saveStates.value.map(s => s.name))
+  let n = 1
+  while (used.has(String(n))) n++
+  saveStates.value = [...saveStates.value, { id, name: String(n), text }].slice(-12)
+  keepSaveStates()
+}
+function restoreSaveState(s: SaveState) {
+  playFrame.value?.contentWindow?.postMessage({ type: 'usagi-restore', text: s.text }, location.origin)
+  toGame()
+}
+function dropSaveState(s: SaveState) {
+  saveStates.value = saveStates.value.filter(other => other.id !== s.id)
+  keepSaveStates()
+}
+
+/** Whether the game is being held still, and how many single frames it has been let on. */
+const held = ref(false)
+let steps = 0
+function hold(paused: boolean, step = false) {
+  held.value = paused
+  if (step) steps++
+  playFrame.value?.contentWindow?.postMessage({ type: 'usagi-hold', paused, steps }, location.origin)
+  if (!paused) toGame()
+}
+const playLog = ref<LogLine[]>([])
+const logBox = ref<HTMLElement>()
+let heard: string[] = []
+let logTimer: ReturnType<typeof setTimeout> | undefined
+let logId = 0
+
+function hear(text: string) {
+  heard.push(text)
+  // Gathered for a moment, so a game that prints every frame does not redraw the page every frame.
+  logTimer ??= setTimeout(() => {
+    logTimer = undefined
+    const lines = [...playLog.value]
+    const firstNew = logId
+    for (const raw of heard.splice(0)) {
+      const line = raw.replace(/\x1b\[[0-9;]*m/g, '')
+      const last = lines[lines.length - 1]
+      if (last && last.text === line && !line.startsWith('\x02')) lines[lines.length - 1] = { ...last, times: last.times + 1 }
+      else if (line.startsWith('\x02')) lines.push({ id: logId++, text: `> ${line.slice(1)}`, times: 1, kind: 'engine' })
+      else if (line.startsWith('\x01')) lines.push({ id: logId++, text: line, times: 1, kind: 'said', parts: printed(line.slice(1)) })
+      else {
+        const kind = kindOfLine(line, last)
+        const at = kind === 'error' ? placeIn(line) : undefined
+        lines.push({ id: logId++, text: line, times: 1, kind, at })
+        if (at && last?.kind !== 'error') playError.value = { ...at, message: line.replace(/^.*\[string "[^"]*"\]:\d+:\s*/, '') }
+        if (/^\[usagi\] reloaded /.test(line)) playError.value = null
+      }
+    }
+    const box = logBox.value
+    const atEnd = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 24
+    playLog.value = lines.slice(-300)
+    if (playTab.value !== 'console' && lines.some(l => l.kind === 'error' && l.id >= firstNew)) unseenErrors.value = true
+    if (atEnd) nextTick(() => logBox.value?.scrollTo({ top: logBox.value.scrollHeight }))
+  }, 150)
+}
+
+function printed(text: string): unknown[] {
+  try {
+    const parts = JSON.parse(text)
+    return Array.isArray(parts) ? parts : [parts]
+  } catch {
+    return [text]
+  }
+}
+const isTable = (v: unknown) => v !== null && typeof v === 'object'
+/** A printed value that is not a table, as Lua's own print shows it. */
+const said = (v: unknown) => (v === null ? 'nil' : String(v))
+
+/** An error, with the traceback under it, stands out; what the engine says of itself stays quiet. */
+function kindOfLine(line: string, before: LogLine | undefined): LogLine['kind'] {
+  if (/\berror\b.*:|panicked/i.test(line) && !/^\s/.test(line)) return 'error'
+  if (before?.kind === 'error' && (/^\s/.test(line) || line.startsWith('stack traceback'))) return 'error'
+  return /^(\[usagi\]|WARNING:|INFO:)/.test(line) ? 'engine' : 'said'
+}
+
+function clearLog() {
+  unseenErrors.value = false
+  playError.value = null
+  heard = []
+  playLog.value = []
+}
+
+/** The part of State being saved as a data file, and the name being typed for the file. */
+const keeping = ref<{ path: StatePath; name: string } | null>(null)
+const keepName = computed(() => {
+  const name = keeping.value?.name.trim() ?? ''
+  return name && !name.toLowerCase().endsWith('.json') ? `${name}.json` : name
+})
+const keepPath = computed(() => [DATA, ...keepName.value.split('/')])
+const keepProblem = computed(() => {
+  const parts = keepName.value.split('/')
+  return !keepName.value || parts.some(part => !part || part.startsWith('.') || /[\\:*?"<>|]/.test(part))
+})
+const keepReplaces = computed(() => files.value.some(f => same(f, keepPath.value)))
+
+provide(STATE_ACTIONS, {
+  // Copied plain: what the tree hands over is wrapped by Vue, which a message cannot carry.
+  set: (path, value, back) => {
+    playFrame.value?.contentWindow?.postMessage(JSON.parse(JSON.stringify({ type: 'usagi-set', path, value })), location.origin)
+    if (back) toGame()
+  },
+  save: path => {
+    const last = path[path.length - 1]
+    keeping.value = { path, name: `${typeof last === 'string' ? last : 'state'}.json` }
+    playTab.value = 'state'
+  },
+  copy: async path => {
+    const done = await copyText(laidOut(savable(partAt(playState.value, path))))
+    toast(done ? t('make.stateCopied') : t('make.failed', { why: t('make.stateNotCopied') }))
+  },
+})
+
+/** Writes the chosen part of State into the game's data folder, as it is in the running game now. */
+async function keepState() {
+  const game = props.game
+  const k = keeping.value
+  if (!game || !k || keepProblem.value) return
+  const path = keepPath.value
+  const body = `${laidOut(savable(partAt(playState.value, k.path)))}\n`
+  const done = await attempt(async () => {
+    await ensure(game, path.slice(0, -1))
+    await writeFile('fs', [...GAMES, game, ...path.slice(0, -1)], leaf(path), body)
+    return true
+  })
+  if (!done) return
+  keeping.value = null
+  toast(t('make.stateSaved', { path: path.join('/') }))
+  await loadFiles()
+  if (same(open.value, path)) text.value = stored.value = body
+}
+
+/**
+ * Writes a file to the card. When it belongs to the game that is playing in this window, the
+ * player is handed it too, and the running game takes the change up without starting over.
+ */
+async function writeFile(resource: string, folder: string[], name: string, body: Blob | string) {
+  await writeToCard(resource, folder, name, body)
+  const game = props.game
+  const home = [...GAMES, game]
+  if (!running || !game || resource !== 'fs' || !home.every((part, i) => folder[i] === part)) return
+  const path = [...folder.slice(home.length), name]
+  if (!bundled(path)) return
+  const bytes = typeof body === 'string' ? new TextEncoder().encode(body).buffer : await body.arrayBuffer()
+  if (running) playFrame.value?.contentWindow?.postMessage({ type: 'usagi-file', path: path.join('/'), bytes }, location.origin, [bytes as ArrayBuffer])
+}
 
 /** Packs the game as it stands in the editor, saved or not, and plays it in this window. */
 async function playHere() {
@@ -321,25 +598,49 @@ async function playHere() {
       const name = path.join('/')
       parts.set(name, name === editing ? new TextEncoder().encode(text.value) : await readBytes('fs', ...GAMES, game, ...path))
     }
-    return bundle(parts)
+    nameSaves(parts, game)
+    return parts
   })
   if (!made) return
   packed = made
+  running = false
+  playState.value = undefined
+  playButtons.value = []
+  keeping.value = null
+  clearLog()
+  held.value = false
+  steps = 0
+  loadSaveStates()
   playRound.value++
 }
 
 function fromPlayer(e: MessageEvent) {
   if (e.origin !== location.origin || e.source !== playFrame.value?.contentWindow) return
   if (e.data?.type === 'usagi-ready' && packed) {
-    const copy = packed.slice()
-    playFrame.value.contentWindow?.postMessage({ type: 'usagi-run', bundle: copy.buffer }, location.origin, [copy.buffer])
+    const files = [...packed].map(([path, bytes]) => [path, bytes.slice().buffer] as const)
+    playFrame.value.contentWindow?.postMessage({ type: 'usagi-run', files }, location.origin, files.map(f => f[1]))
+    running = true
     playFrame.value.focus()
+  } else if (e.data?.type === 'usagi-snap') {
+    gotSaveState(Number(e.data.id), String(e.data.text))
+  } else if (e.data?.type === 'usagi-log') {
+    hear(String(e.data.text))
+  } else if (e.data?.type === 'usagi-buttons') {
+    playButtons.value = Array.isArray(e.data.labels) ? e.data.labels.map(String) : []
+  } else if (e.data?.type === 'usagi-state') {
+    try {
+      playState.value = JSON.parse(e.data.text)
+    } catch {
+    }
   }
 }
 
 function closePlay() {
   playRound.value = 0
   packed = null
+  running = false
+  playState.value = undefined
+  playButtons.value = []
 }
 
 async function stop() {
@@ -1010,7 +1311,7 @@ onBeforeRouteLeave(mayLeave)
       </div>
       <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-        <CodeEditor v-if="openKind === 'code'" ref="editor" v-model="text" :file="`${game}/${open!.join('/')}`" :key="leaf(open!).split('.').pop()" :plain="!leaf(open!).endsWith('.lua')" :json="leaf(open!).endsWith('.json')" :assets="assets" class="flex-1" @jump="jump" @save="save" @run="canPlayHere ? playHere() : run()" />
+        <CodeEditor v-if="openKind === 'code'" ref="editor" v-model="text" :file="`${game}/${open!.join('/')}`" :key="leaf(open!).split('.').pop()" :plain="!leaf(open!).endsWith('.lua')" :json="leaf(open!).endsWith('.json')" :assets="assets" :run-error="runError" class="flex-1" @jump="jump" @save="save" @run="canPlayHere ? playHere() : run()" />
         <div v-else-if="openKind === 'picture'" class="flex-1 overflow-auto p-6 space-y-4">
           <template v-if="same(open, [SPRITES])">
             <template v-if="drawing">
@@ -1085,7 +1386,7 @@ onBeforeRouteLeave(mayLeave)
           </template>
         </div>
         </div>
-        <aside v-if="playRound" class="flex shrink-0 flex-col gap-2 border-t lg:border-t-0 lg:border-l border-border p-3 lg:w-[420px] xl:w-[504px]">
+        <aside v-if="playRound" class="flex min-h-0 shrink-0 flex-col gap-2 border-t lg:border-t-0 lg:border-l border-border p-3 lg:w-[420px] xl:w-[504px]">
           <iframe
             ref="playFrame"
             :key="playRound"
@@ -1095,8 +1396,79 @@ onBeforeRouteLeave(mayLeave)
           />
           <div class="flex items-center gap-2">
             <p class="flex-1 text-xs text-muted-foreground">{{ $t('make.playKeys') }}</p>
+            <Button size="sm" variant="outline" :title="held ? $t('make.resumeHint') : $t('make.pauseHint')" :aria-label="held ? $t('make.resume') : $t('make.pause')" @click="hold(!held)"><component :is="held ? Play : Pause" class="h-3.5 w-3.5" /></Button>
+            <Button size="sm" variant="outline" :title="$t('make.stepHint')" :aria-label="$t('make.step')" @click="hold(true, true)"><StepForward class="h-3.5 w-3.5" /></Button>
             <Button size="sm" variant="outline" :disabled="busy" @click="playHere"><RotateCcw class="h-3.5 w-3.5" />{{ $t('make.restart') }}</Button>
             <Button size="sm" variant="ghost" @click="closePlay"><X class="h-3.5 w-3.5" />{{ $t('make.closePlay') }}</Button>
+          </div>
+          <div v-if="playButtons.length" class="flex flex-wrap gap-1.5" role="group" :aria-label="$t('make.gameButtons')">
+            <Button v-for="label in playButtons" :key="label" size="sm" variant="outline" :title="$t('make.gameButtonHint')" @click="pressButton(label)">{{ label }}</Button>
+          </div>
+          <div class="flex min-h-48 flex-1 flex-col rounded-md border border-border">
+            <div class="flex items-center border-b border-border text-xs" role="tablist">
+              <button
+                v-for="tab in (['state', 'console'] as const)"
+                :key="tab"
+                type="button"
+                role="tab"
+                :aria-selected="playTab === tab"
+                class="-mb-px border-b-2 px-3 py-1.5 font-medium cursor-pointer"
+                :class="playTab === tab ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'"
+                @click="playTab = tab"
+              >
+                {{ tab === 'state' ? 'State' : $t('make.console') }}
+                <span v-if="tab === 'console' && unseenErrors && playTab !== 'console'" class="ml-1 inline-block h-1.5 w-1.5 rounded-full bg-red-400 align-middle" />
+              </button>
+              <span class="flex-1" />
+              <button v-if="playTab === 'console' && playLog.length" type="button" class="px-2 text-muted-foreground cursor-pointer hover:text-foreground" @click="clearLog">{{ $t('make.consoleClear') }}</button>
+            </div>
+            <div v-if="playTab === 'state'" class="flex flex-wrap items-center gap-1.5 border-b border-border px-2 py-1.5 text-xs">
+              <Button size="sm" variant="outline" :title="$t('make.saveStateHint')" @click="takeSaveState"><Camera class="h-3.5 w-3.5" />{{ $t('make.saveState') }}</Button>
+              <span v-for="s in saveStates" :key="s.id" class="flex items-center rounded-md border border-border">
+                <button type="button" class="px-2 py-1 cursor-pointer hover:bg-border" :title="$t('make.saveStateBack', { name: s.name })" :aria-label="$t('make.saveStateBack', { name: s.name })" @click="restoreSaveState(s)">{{ s.name }}</button>
+                <button type="button" class="border-l border-border px-1 py-1 text-muted-foreground cursor-pointer hover:text-foreground" :aria-label="$t('make.saveStateDrop', { name: s.name })" @click="dropSaveState(s)"><X class="h-3 w-3" /></button>
+              </span>
+            </div>
+            <div v-if="playTab === 'state'" class="max-h-[45vh] min-h-0 overflow-auto px-1 py-1.5 font-mono text-xs leading-5 lg:max-h-none lg:flex-1">
+              <form v-if="keeping" class="mb-1.5 space-y-1.5 border-b border-border px-2 pb-2 font-sans" @submit.prevent="keepState">
+                <p class="text-muted-foreground">{{ $t('make.stateSaveAs', { name: keeping.path.length ? keeping.path.join('.') : 'State' }) }}</p>
+                <div class="flex items-center gap-1.5">
+                  <span class="text-muted-foreground">data/</span>
+                  <Input v-model="keeping.name" autofocus class="h-7 flex-1 text-xs" @keydown.esc="keeping = null" />
+                  <Button size="sm" type="submit" :disabled="keepProblem || busy">{{ keepReplaces ? $t('make.stateReplace') : $t('make.stateKeep') }}</Button>
+                  <Button size="sm" type="button" variant="ghost" @click="keeping = null">{{ $t('common.cancel') }}</Button>
+                </div>
+              </form>
+              <p v-if="playState === undefined || playState === null" class="px-2 font-sans text-muted-foreground">{{ $t('make.noState') }}</p>
+              <StateTree v-else :value="playState" />
+            </div>
+            <div v-if="playTab === 'console'" ref="logBox" class="max-h-[45vh] min-h-0 overflow-auto px-2 py-1.5 font-mono text-xs leading-5 lg:max-h-none lg:flex-1">
+              <p v-if="!playLog.length" class="font-sans text-muted-foreground">{{ $t('make.consoleEmpty') }}</p>
+              <div v-for="line in playLog" :key="line.id" class="flex gap-2 whitespace-pre-wrap break-words" :class="line.kind === 'error' ? 'text-red-400' : line.kind === 'engine' ? 'text-muted-foreground' : 'text-foreground'">
+                <span v-if="line.parts" class="flex min-w-0 flex-1 flex-wrap items-start gap-x-2">
+                  <template v-for="(part, i) in line.parts" :key="i">
+                    <StateTree v-if="isTable(part)" class="min-w-40 flex-1 whitespace-normal" name="table" :value="part" fixed shut />
+                    <span v-else>{{ said(part) }}</span>
+                  </template>
+                </span>
+                <button v-else-if="line.at" type="button" class="min-w-0 flex-1 text-left underline decoration-dotted underline-offset-2 cursor-pointer hover:decoration-solid" :title="$t('make.goToLine', { file: line.at.file, line: line.at.line })" @click="goToLine(line.at)">{{ line.text }}</button>
+                <span v-else class="min-w-0 flex-1">{{ line.text }}</span>
+                <span v-if="line.times > 1" class="shrink-0 rounded-full bg-border px-1.5 text-[10px] text-muted-foreground">{{ line.times }}</span>
+              </div>
+            </div>
+            <form v-if="playTab === 'console'" class="flex items-center gap-1.5 border-t border-border px-2 py-1 font-mono text-xs" @submit.prevent="runTyped">
+              <span class="text-muted-foreground">&gt;</span>
+              <input
+                v-model="typing"
+                class="min-w-0 flex-1 bg-transparent py-1 text-foreground outline-none placeholder:text-muted-foreground"
+                :placeholder="$t('make.promptHint')"
+                :aria-label="$t('make.promptHint')"
+                autocomplete="off"
+                spellcheck="false"
+                @keydown.up.prevent="recall(-1)"
+                @keydown.down.prevent="recall(1)"
+              />
+            </form>
           </div>
         </aside>
       </div>

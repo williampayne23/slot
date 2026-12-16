@@ -15,7 +15,13 @@ defineEmits<{ 'update:modelValue': [value: string] }>()
 
 const box = ref<HTMLInputElement>()
 onMounted(() => {
-  if (props.autofocus) nextTick(() => box.value?.focus())
+  // What is already in the box is selected, so typing replaces a suggested name.
+  if (props.autofocus) {
+    nextTick(() => {
+      box.value?.focus()
+      box.value?.select()
+    })
+  }
 })
 </script>
 

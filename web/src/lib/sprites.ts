@@ -143,6 +143,51 @@ export function fill(data: Uint8ClampedArray, width: number, height: number, x: 
   }
 }
 
+/** A rectangle of a picture, in pixels. It may hang over the picture's edge once it has been moved. */
+export interface Box { x: number; y: number; w: number; h: number }
+
+/** The pixels of a rectangle, as a picture of its own. Anything beyond the edge is clear. */
+export function cutOut(data: Uint8ClampedArray, width: number, height: number, box: Box): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(box.w * box.h * 4)
+  for (let y = 0; y < box.h; y++) {
+    for (let x = 0; x < box.w; x++) {
+      const px = box.x + x
+      const py = box.y + y
+      if (px < 0 || py < 0 || px >= width || py >= height) continue
+      out.set(data.subarray((py * width + px) * 4, (py * width + px) * 4 + 4), (y * box.w + x) * 4)
+    }
+  }
+  return out
+}
+
+/** Rubs out a rectangle of a picture. */
+export function clearBox(data: Uint8ClampedArray, width: number, height: number, box: Box) {
+  for (let y = Math.max(0, box.y); y < Math.min(height, box.y + box.h); y++) {
+    data.fill(0, (y * width + Math.max(0, box.x)) * 4, (y * width + Math.min(width, box.x + box.w)) * 4)
+  }
+}
+
+/** Lays a cut-out piece down on a picture. Its clear pixels leave what is under them. */
+export function stamp(data: Uint8ClampedArray, width: number, height: number, piece: Uint8ClampedArray, box: Box) {
+  for (let y = 0; y < box.h; y++) {
+    for (let x = 0; x < box.w; x++) {
+      const px = box.x + x
+      const py = box.y + y
+      const from = (y * box.w + x) * 4
+      if (px < 0 || py < 0 || px >= width || py >= height || !piece[from + 3]) continue
+      data.set(piece.subarray(from, from + 4), (py * width + px) * 4)
+    }
+  }
+}
+
+export function flipDown(data: Uint8ClampedArray, width: number, height: number) {
+  for (let y = 0; y < Math.floor(height / 2); y++) {
+    const top = data.slice(y * width * 4, (y + 1) * width * 4)
+    data.copyWithin(y * width * 4, (height - 1 - y) * width * 4, (height - y) * width * 4)
+    data.set(top, (height - 1 - y) * width * 4)
+  }
+}
+
 export function flipAcross(data: Uint8ClampedArray, width: number, height: number) {
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < Math.floor(width / 2); x++) {

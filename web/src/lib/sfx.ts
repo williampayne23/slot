@@ -50,6 +50,38 @@ export function snap(pitch: number, key: number, scale: ScaleName): number {
   return pitch
 }
 
+/** A pitch moved up or down by a number of notes of the scale, or null where that leaves the range. */
+export function shiftPitch(pitch: number, by: number, key: number, scale: ScaleName): number | null {
+  let at = snap(pitch, key, scale)
+  const way = Math.sign(by)
+  for (let left = Math.abs(by); left > 0; left--) {
+    do at += way
+    while (at >= 0 && at < PITCHES && !inScale(at, key, scale))
+    if (at < 0 || at >= PITCHES) return null
+  }
+  return at
+}
+
+/**
+ * Steps with every note moved by a number of notes of the scale. They move together: if one
+ * would leave the range, they all move less far, so the tune keeps its shape.
+ */
+export function transposed(steps: Step[], by: number, key: number, scale: ScaleName): Step[] {
+  for (let n = by; n !== 0; n -= Math.sign(by)) {
+    const pitches = steps.map(s => (s.pitch === null ? null : shiftPitch(s.pitch, n, key, scale)))
+    if (steps.every((s, i) => s.pitch === null || pitches[i] !== null)) return steps.map((s, i) => ({ ...s, pitch: pitches[i]! }))
+  }
+  return steps.map(s => ({ ...s }))
+}
+
+/** Notes laid over other steps, starting at one of them. A rest among them leaves what is under it. */
+export function laid(under: Step[], notes: Step[], from: number): Step[] {
+  return under.map((s, i) => {
+    const note = notes[i - from]
+    return note && note.pitch !== null ? { ...note } : { ...s }
+  })
+}
+
 const STEP_SECONDS = 0.008
 const LOWEST_HZ = 65.406 // C2
 const EDGE = 0.003 // seconds of fade at each end of a note, so it does not click

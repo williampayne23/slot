@@ -1,7 +1,9 @@
 <script lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { basicSetup } from 'codemirror'
-import { EditorState, RangeSetBuilder, StateEffect } from '@codemirror/state'
+import { EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state'
+import { forceLinting, linter, type Diagnostic } from '@codemirror/lint'
+import { badRequires, check } from '@/lib/luaCheck'
 import { Decoration, EditorView, ViewPlugin, WidgetType, hoverTooltip, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { historyField, indentWithTab, redo as redoChange, undo as undoChange } from '@codemirror/commands'
 import { StreamLanguage, indentUnit } from '@codemirror/language'
@@ -11,7 +13,7 @@ import {
   autocompletion, completeAnyWord, snippetCompletion, type Completion, type CompletionContext, type CompletionResult,
 } from '@codemirror/autocomplete'
 import { SNIPPETS, insertion, offer, signature, type Entry } from '@/lib/luaComplete'
-import { coloursIn, exists, refAt, refsIn, type AssetRef, type Assets } from '@/lib/assetRefs'
+import { coloursIn, dataMeant, exists, refAt, refsIn, type AssetRef, type Assets } from '@/lib/assetRefs'
 import { CELL, PALETTE } from '@/lib/sprites'
 import { useI18n } from 'vue-i18n'
 
@@ -38,7 +40,15 @@ const left = new Map<string, EditorState>()
 </script>
 
 <script setup lang="ts">
-const props = defineProps<{ modelValue: string; file?: string; plain?: boolean; json?: boolean; assets?: Assets }>()
+const props = defineProps<{
+  modelValue: string
+  file?: string
+  plain?: boolean
+  json?: boolean
+  assets?: Assets
+  /** Where the running game last went wrong in this file, to be marked until the text changes. */
+  runError?: { line: number; message: string } | null
+}>()
 const emit = defineEmits<{ 'update:modelValue': [text: string]; save: []; run: []; jump: [ref: AssetRef] }>()
 const { t } = useI18n()
 
@@ -73,7 +83,7 @@ function ownWords(context: CompletionContext) {
 }
 
 // The names and numbers in the code that stand for one of the game's files are links to it.
-const NOTHING: Assets = { sounds: [], music: [], code: [], sheet: null }
+const NOTHING: Assets = { sounds: [], music: [], code: [], data: [], sheet: null }
 const has = () => props.assets ?? NOTHING
 const assetsChanged = StateEffect.define<null>()
 const FOUND = Decoration.mark({ class: 'cm-asset' })
@@ -98,7 +108,7 @@ const links = ViewPlugin.fromClass(class {
 
 /** Whether following a reference does anything: to the asset, or to where a missing one is made. */
 function leads(r: AssetRef) {
-  return exists(r, has()) || r.kind === 'sound' || r.kind === 'sprite'
+  return exists(r, has()) || r.kind === 'sound' || r.kind === 'sprite' || (r.kind === 'data' && !!dataMeant(r.name, has()))
 }
 
 function card(r: AssetRef): HTMLElement {
@@ -129,9 +139,11 @@ function card(r: AssetRef): HTMLElement {
   if (r.kind === 'sprite') {
     title.textContent = !there ? t('make.ref.noSprite') : 'index' in r ? t('make.ref.sprite', { n: r.index }) : `${t('make.ref.sprites')} ${r.rect.sw}×${r.rect.sh}`
   } else if (there) {
-    title.textContent = `${t(`make.ref.${r.kind}`)}: ${r.kind === 'sound' ? `sfx/${r.name}.wav` : r.kind === 'music' ? `music/${r.name}` : `${r.name}.lua`}`
+    title.textContent = `${t(`make.ref.${r.kind}`)}: ${r.kind === 'sound' ? `sfx/${r.name}.wav` : r.kind === 'music' ? `music/${r.name}` : r.kind === 'data' ? `data/${r.name}` : `${r.name}.lua`}`
+  } else if (r.kind === 'data' && dataMeant(r.name, has())) {
+    title.textContent = t('make.ref.dataEnding', { name: dataMeant(r.name, has()) })
   } else {
-    title.textContent = t({ sound: 'make.ref.noSound', music: 'make.ref.noMusic', code: 'make.ref.noCode' }[r.kind], { name: r.name })
+    title.textContent = t({ sound: 'make.ref.noSound', music: 'make.ref.noMusic', code: 'make.ref.noCode', data: 'make.ref.noData' }[r.kind], { name: r.name })
   }
   words.appendChild(title)
   if (leads(r)) {
@@ -139,7 +151,7 @@ function card(r: AssetRef): HTMLElement {
     row.className = 'cm-asset-row'
     const go = document.createElement('button')
     go.type = 'button'
-    go.textContent = there ? t('make.ref.open') : r.kind === 'sound' ? t('make.ref.make') : t('make.ref.openSprites')
+    go.textContent = there || r.kind === 'data' ? t('make.ref.open') : r.kind === 'sound' ? t('make.ref.make') : t('make.ref.openSprites')
     go.onclick = () => emit('jump', r)
     const hint = document.createElement('span')
     hint.textContent = t('make.ref.hint', { key: MOD })
@@ -153,6 +165,34 @@ function card(r: AssetRef): HTMLElement {
 const hover = hoverTooltip((view, pos) => {
   const r = refAt(refsIn(view.state.doc.toString()), pos)
   return r ? { pos: r.from, end: r.to, above: true, create: () => ({ dom: card(r) }) } : null
+})
+
+// The engine's names for the controls say nothing of which button each is, so hovering one tells you.
+const BUTTON = /\binput\.(BTN[1234]|LEFT|RIGHT|UP|DOWN|L|R)\b/g
+const buttons = hoverTooltip((view, pos) => {
+  const line = view.state.doc.lineAt(pos)
+  for (const m of line.text.matchAll(BUTTON)) {
+    const from = line.from + m.index
+    const to = from + m[0].length
+    if (pos < from || pos > to) continue
+    return {
+      pos: from, end: to, above: true,
+      create: () => {
+        const dom = document.createElement('div')
+        dom.className = 'cm-asset-card'
+        const words = document.createElement('div')
+        for (const [where, cls] of [['handheld', 'cm-asset-title'], ['keyboard', 'cm-button-keys']] as const) {
+          const row = document.createElement('div')
+          row.className = cls
+          row.textContent = t(`make.button.${where}.${m[1]}`)
+          words.appendChild(row)
+        }
+        dom.appendChild(words)
+        return { dom }
+      },
+    }
+  }
+  return null
 })
 
 const follow = EditorView.domEventHandlers({
@@ -261,6 +301,54 @@ const swatches = ViewPlugin.fromClass(class {
 const host = ref<HTMLDivElement>()
 let view: EditorView | undefined
 
+// The line the running game stopped on is marked, until the text is changed: it may be put right.
+const setRunError = StateEffect.define<{ line: number; message: string } | null>()
+const RUN_ERROR_LINE = Decoration.line({ class: 'cm-run-error' })
+const runErrorField = StateField.define<{ line: number; message: string } | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setRunError)) return e.value
+    return tr.docChanged ? null : value
+  },
+  provide: f => EditorView.decorations.from(f, value => (v: EditorView) => {
+    const doc = v.state.doc
+    if (!value || value.line < 1 || value.line > doc.lines) return Decoration.none
+    return Decoration.set([RUN_ERROR_LINE.range(doc.line(value.line).from)])
+  }),
+})
+
+/** The marks under what is wrong: the first mistake in how the file is written, and where the running game stopped. */
+const mistakes = linter(v => {
+  const found: Diagnostic[] = []
+  const doc = v.state.doc
+  const whole = (n: number) => {
+    const line = doc.line(Math.max(1, Math.min(doc.lines, n)))
+    const from = line.from + (line.text.length - line.text.trimStart().length)
+    return { from: Math.min(from, line.to), to: line.to }
+  }
+  const written = check(doc.toString())
+  if (written) found.push({ ...whole(written.line), severity: 'error', message: written.hint ? `${written.hint}\n(${written.message})` : written.message })
+  for (const bad of badRequires(doc.toString())) {
+    const from = doc.line(bad.line).from + bad.from
+    found.push({
+      from,
+      to: from + bad.name.length,
+      severity: 'error',
+      message: t('make.requireDots', { name: bad.fixed }),
+      actions: [{ name: t('make.requireFix', { name: bad.fixed }), apply: (view, at, end) => view.dispatch({ changes: { from: at, to: end, insert: bad.fixed } }) }],
+    })
+  }
+  const ran = v.state.field(runErrorField)
+  if (ran) found.push({ ...whole(ran.line), severity: 'error', message: `${t('make.ranInto')} ${ran.message}` })
+  return found
+}, { delay: 400 })
+
+function showRunError() {
+  if (!view || props.plain) return
+  view.dispatch({ effects: setRunError.of(props.runError ?? null) })
+  forceLinting(view)
+}
+
 function extensions() {
   return [
       keymap.of([
@@ -271,7 +359,7 @@ function extensions() {
       basicSetup,
       indentUnit.of('  '),
       ...(props.json ? [json] : []),
-      ...(props.plain ? [] : [StreamLanguage.define(lua), autocompletion({ override: [names, ownWords] }), links, hover, follow, swatches]),
+      ...(props.plain ? [] : [StreamLanguage.define(lua), autocompletion({ override: [names, ownWords] }), links, hover, buttons, follow, swatches, runErrorField, mistakes]),
       oneDark,
       EditorView.theme({
         '&': { height: '100%', fontSize: '14px', backgroundColor: 'var(--color-surface-sunken)' },
@@ -284,6 +372,9 @@ function extensions() {
         '.cm-asset-card': { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 10px', fontFamily: 'inherit', fontSize: '13px', maxWidth: '340px' },
         '.cm-asset-thumb': { flexShrink: '0', imageRendering: 'pixelated', backgroundColor: 'var(--color-surface-sunken)', border: '1px solid var(--color-border)' },
         '.cm-asset-title': { color: 'var(--color-foreground)' },
+        '.cm-run-error': { backgroundColor: 'rgba(248, 113, 113, 0.16)' },
+        '.cm-diagnostic': { whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '13px' },
+        '.cm-button-keys': { color: 'var(--color-muted-foreground)', fontSize: '12px', marginTop: '2px' },
         '.cm-asset-row': { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px', color: 'var(--color-muted-foreground)', fontSize: '12px' },
         '.cm-asset-row button': { padding: '2px 10px', borderRadius: '6px', border: '1px solid var(--color-border)', color: 'var(--color-foreground)', cursor: 'pointer', fontWeight: '500' },
         '.cm-asset-row button:hover': { backgroundColor: 'var(--color-border)' },
@@ -312,17 +403,28 @@ function restored(before: EditorState) {
 
 onMounted(() => {
   view = new EditorView({ state: state(props.modelValue), parent: host.value! })
+  showRunError()
 })
 
 watch(() => props.modelValue, text => {
   if (!view || text === view.state.doc.toString()) return
   const before = props.file ? left.get(props.file) : undefined
   view.setState(before && before.doc.toString() === text ? restored(before) : state(text))
+  showRunError()
 })
+
+watch(() => props.runError, showRunError)
 
 defineExpose({
   undo: () => { if (view) { undoChange(view); view.focus() } },
   redo: () => { if (view) { redoChange(view); view.focus() } },
+  /** Puts the cursor on a line, counted from 1, and brings it into view. */
+  goTo: (n: number) => {
+    if (!view) return
+    const line = view.state.doc.line(Math.max(1, Math.min(view.state.doc.lines, n)))
+    view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: 'center' }) })
+    view.focus()
+  },
 })
 
 watch(() => props.assets, () => view?.dispatch({ effects: assetsChanged.of(null) }), { deep: true })

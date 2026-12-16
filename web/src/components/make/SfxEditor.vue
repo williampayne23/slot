@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { KEYS, LOUDEST, PITCHES, SCALES, STEPS, WAVES, audible, inScale, noteName, playedSteps, snap, toWav, type Pattern, type ScaleName } from '@/lib/sfx'
+import { KEYS, LOUDEST, PITCHES, SCALES, STEPS, WAVES, audible, inScale, laid, noteName, playedSteps, snap, toWav, transposed, type Pattern, type ScaleName, type Step } from '@/lib/sfx'
 import { speaker } from '@/lib/speaker'
 import { autosave } from '@/lib/autosave'
 import { nameProblem } from '@/lib/make'
 import Button from '@/components/ui/Button.vue'
 import Input from '@/components/ui/Input.vue'
-import { Eraser, Play, Repeat, Square, Trash2 } from 'lucide-vue-next'
+import { BoxSelect, Eraser, Play, Repeat, Square, Trash2 } from 'lucide-vue-next'
 
 const props = defineProps<{ pattern: Pattern; name: string | null; taken: string[]; busy?: boolean; suggest?: string; volume?: number; rate?: number }>()
 const emit = defineEmits<{ save: [name: string, pattern: Pattern]; autosave: [name: string, pattern: Pattern]; cancel: [] }>()
@@ -28,6 +28,11 @@ const sounding = ref(false)
 const SCALE_NAMES = Object.keys(SCALES) as ScaleName[]
 const title = ref(props.name ?? props.suggest ?? '')
 const erasing = ref(false)
+/** Whether dragging picks steps out and moves them, in place of drawing. */
+const selecting = ref(false)
+/** The steps picked out, first to last. */
+const sel = ref<{ from: number; to: number } | null>(null)
+const overSel = ref(false)
 const hover = ref<string>('')
 const canvas = ref<HTMLCanvasElement>()
 const changed = ref(props.name === null)
@@ -63,6 +68,17 @@ function draw() {
     ctx.fillRect(i * COL + 1, PITCH_H + GAP + (LOUDEST - step.volume) * VOL, COL - 2, step.volume * VOL)
   }
   ctx.globalAlpha = 1
+  if (sel.value) {
+    const x = sel.value.from * COL
+    const w = (sel.value.to - sel.value.from + 1) * COL
+    ctx.fillStyle = 'rgba(255,255,255,0.1)'
+    ctx.fillRect(x, 0, w, PITCH_H)
+    ctx.fillStyle = '#f4f5f9'
+    ctx.fillRect(x, 0, 1, PITCH_H)
+    ctx.fillRect(x + w - 1, 0, 1, PITCH_H)
+    ctx.fillRect(x, 0, w, 1)
+    ctx.fillRect(x, PITCH_H - 1, w, 1)
+  }
   ctx.fillStyle = 'rgba(10,10,12,0.6)'
   ctx.fillRect(p.length! * COL, 0, WIDTH - p.length! * COL, HEIGHT)
   ctx.fillStyle = '#f4f5f9'
@@ -109,13 +125,67 @@ function at(e: PointerEvent) {
   return { i: Math.max(0, Math.min(STEPS - 1, Math.floor(x / COL))), y }
 }
 
+/**
+ * The picked notes while they are being moved: what was under them, and the notes themselves.
+ * Until something else is drawn they stay lifted, so notes they pass over come back.
+ */
+let lifted: { under: Step[]; notes: Step[] } | null = null
+let drag: { what: 'pick'; anchor: number } | { what: 'move'; i: number; pitch: number; from: number; notes: Step[]; now: Step[] } | null = null
+
+function pitchAt(y: number) {
+  return Math.max(0, Math.min(PITCHES - 1, PITCHES - 1 - Math.floor(y / ROW)))
+}
+
+function lift() {
+  if (lifted || !sel.value) return
+  const { from, to } = sel.value
+  lifted = {
+    notes: p.steps.slice(from, to + 1).map(s => ({ ...s })),
+    under: p.steps.map((s, i) => (i >= from && i <= to ? { pitch: null, volume: s.volume } : { ...s })),
+  }
+}
+
+function settle() {
+  lifted = null
+}
+
+function deselect() {
+  settle()
+  sel.value = null
+  drag = null
+  draw()
+}
+
+/** Puts the lifted notes down moved from where they were, and says what they are now. */
+function place(notes: Step[], from: number, across: number, up: number): Step[] {
+  const to = Math.max(0, Math.min(STEPS - notes.length, from + across))
+  const moved = transposed(notes, up, p.key!, p.scale!)
+  p.steps.splice(0, STEPS, ...laid(lifted!.under, moved, to))
+  sel.value = { from: to, to: to + notes.length - 1 }
+  changed.value = true
+  draw()
+  return moved
+}
+
+/** Moves the picked notes: across by steps, up by notes of the scale. */
+function nudge(across: number, up: number) {
+  if (!sel.value) return
+  lift()
+  const before = lifted!.notes
+  lifted!.notes = place(before, sel.value.from, across, up)
+  const first = lifted!.notes.findIndex(s => s.pitch !== null)
+  if (sounding.value) refresh()
+  else if (up && first >= 0) blip(sel.value.from + first)
+}
+
 function apply(e: PointerEvent) {
+  settle()
   const { i, y } = at(e)
   const step = p.steps[i]!
   if (drawingIn === 'pitch') {
     if (erasing.value || e.shiftKey) step.pitch = null
     else {
-      step.pitch = snap(Math.max(0, Math.min(PITCHES - 1, PITCHES - 1 - Math.floor(y / ROW))), p.key!, p.scale!)
+      step.pitch = snap(pitchAt(y), p.key!, p.scale!)
       if (step.volume === 0) step.volume = 5
       const key = `${i}:${step.pitch}`
       if (key !== lastBlip && !sounding.value) blip(i)
@@ -129,27 +199,84 @@ function apply(e: PointerEvent) {
 }
 
 function down(e: PointerEvent) {
-  drawingIn = at(e).y < PITCH_H + GAP / 2 ? 'pitch' : 'volume'
+  const { i, y } = at(e)
+  const high = y < PITCH_H + GAP / 2
   canvas.value!.setPointerCapture(e.pointerId)
+  if (selecting.value && high) {
+    if (sel.value && i >= sel.value.from && i <= sel.value.to) {
+      lift()
+      drag = { what: 'move', i, pitch: pitchAt(y), from: sel.value.from, notes: lifted!.notes, now: lifted!.notes }
+    } else {
+      settle()
+      sel.value = { from: i, to: i }
+      drag = { what: 'pick', anchor: i }
+      draw()
+    }
+    return
+  }
+  drawingIn = high ? 'pitch' : 'volume'
   apply(e)
 }
 
 function move(e: PointerEvent) {
   const { i, y } = at(e)
-  hover.value = y < PITCH_H ? `${i + 1}: ${noteName(Math.max(0, Math.min(PITCHES - 1, PITCHES - 1 - Math.floor(y / ROW))))}` : `${i + 1}`
-  if (drawingIn) apply(e)
+  hover.value = y < PITCH_H ? `${i + 1}: ${noteName(pitchAt(y))}` : `${i + 1}`
+  overSel.value = !!sel.value && y < PITCH_H + GAP / 2 && i >= sel.value.from && i <= sel.value.to
+  if (drag?.what === 'pick') {
+    sel.value = { from: Math.min(drag.anchor, i), to: Math.max(drag.anchor, i) }
+    draw()
+  } else if (drag?.what === 'move') {
+    // The pointer moves in semitones; the notes move in notes of the scale, about as far.
+    const rise = Math.round(((pitchAt(y) - drag.pitch) * SCALES[p.scale!].length) / 12)
+    drag.now = place(drag.notes, drag.from, i - drag.i, rise)
+  } else if (drawingIn) apply(e)
+}
+
+function up() {
+  if (drag?.what === 'move' && lifted) lifted.notes = drag.now
+  drag = null
+  drawingIn = null
+  refresh()
+}
+
+function choose(tool: 'select' | 'eraser') {
+  const on = tool === 'select' ? !selecting.value : !erasing.value
+  selecting.value = tool === 'select' && on
+  erasing.value = tool === 'eraser' && on
+  if (!selecting.value) deselect()
 }
 
 function wipe() {
+  deselect()
   p.steps.forEach(s => { s.pitch = null })
   changed.value = true
   draw()
 }
 
 function keys(e: KeyboardEvent) {
+  const el = e.target as HTMLElement
+  const typing = ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.isContentEditable
   if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) {
     e.preventDefault()
     play()
+  } else if (typing) {
+    return
+  } else if (selecting.value && e.key.toLowerCase() === 'a' && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault()
+    settle()
+    sel.value = { from: 0, to: p.length! - 1 }
+    draw()
+  } else if (!sel.value) {
+    return
+  } else if (e.key === 'Escape') {
+    deselect()
+  } else if (e.key.startsWith('Arrow')) {
+    e.preventDefault()
+    // Shift moves a whole octave: as many notes as the scale has.
+    const far = e.shiftKey ? SCALES[p.scale!].length : 1
+    if (e.key === 'ArrowUp') nudge(0, far)
+    else if (e.key === 'ArrowDown') nudge(0, -far)
+    else nudge(e.key === 'ArrowLeft' ? -1 : 1, 0)
   }
 }
 
@@ -221,12 +348,13 @@ onBeforeUnmount(() => {
       ref="canvas"
       :width="WIDTH"
       :height="HEIGHT"
-      class="max-w-full touch-none cursor-crosshair border border-border"
+      class="max-w-full touch-none border border-border"
+      :class="!selecting ? 'cursor-crosshair' : overSel ? 'cursor-move' : 'cursor-cell'"
       :style="{ width: `${WIDTH}px`, imageRendering: 'pixelated' }"
       @pointerdown.prevent="down"
       @pointermove="move"
-      @pointerup="drawingIn = null; refresh()"
-      @pointercancel="drawingIn = null"
+      @pointerup="up"
+      @pointercancel="up"
       @pointerleave="hover = ''"
     />
 
@@ -235,7 +363,8 @@ onBeforeUnmount(() => {
         <Square v-if="sounding" class="h-3.5 w-3.5" /><Play v-else class="h-3.5 w-3.5" />{{ sounding ? $t('make.stop') : $t('make.soundPlay') }}
       </Button>
       <Button size="sm" variant="outline" :class="looping ? '!border-primary !bg-border' : ''" :aria-pressed="looping" @click="looping = !looping; if (!looping && sounding) play()"><Repeat class="h-3.5 w-3.5" />{{ $t('make.soundLoop') }}</Button>
-      <Button size="sm" variant="outline" :class="erasing ? '!border-primary !bg-border' : ''" :aria-pressed="erasing" @click="erasing = !erasing"><Eraser class="h-3.5 w-3.5" />{{ $t('make.toolEraser') }}</Button>
+      <Button size="sm" variant="outline" :class="erasing ? '!border-primary !bg-border' : ''" :aria-pressed="erasing" @click="choose('eraser')"><Eraser class="h-3.5 w-3.5" />{{ $t('make.toolEraser') }}</Button>
+      <Button size="sm" variant="outline" :class="selecting ? '!border-primary !bg-border' : ''" :aria-pressed="selecting" :title="$t('make.soundSelectHint')" @click="choose('select')"><BoxSelect class="h-3.5 w-3.5" />{{ $t('make.soundSelect') }}</Button>
       <Button size="sm" variant="outline" @click="wipe"><Trash2 class="h-3.5 w-3.5" />{{ $t('make.wipe') }}</Button>
       <span class="w-16 font-mono text-xs text-muted-foreground">{{ hover }}</span>
       <span v-if="name === null" class="ml-auto flex gap-2">

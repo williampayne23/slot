@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { coloursIn, exists, refAt, refsIn, regionOf, type Assets } from '../assetRefs'
+import { coloursIn, dataMeant, exists, refAt, refsIn, regionOf, type Assets } from '../assetRefs'
 
 const code = `local other = require("enemies")
 function _init()
@@ -38,9 +38,22 @@ describe('finding what a game\'s code names', () => {
     expect(regionOf({ kind: 'sprite', rect: { sx: 4, sy: 4, sw: 20, sh: 8 }, from: 0, to: 0 }, 8)).toEqual({ col: 0, row: 0, cols: 2, rows: 1 })
   })
   it('tells what is there from what is not', () => {
-    const has: Assets = { sounds: ['jump'], music: [], code: ['enemies'], sheet: { url: '', width: 128, height: 32 } }
+    const has: Assets = { sounds: ['jump'], music: [], code: ['enemies'], data: ['levels/01.json'], sheet: { url: '', width: 128, height: 32 } }
     expect(refs.map(r => exists(r, has))).toEqual([true, false, true, true, true, false])
     expect(exists(refs[3]!, { ...has, sheet: null })).toBe(false)
+  })
+})
+
+describe('finding the data files a game reads', () => {
+  it('links the path given to the readers', () => {
+    const text = 'local a = usagi.read_json("levels/01.json")\nlocal b = usagi.read_text(\'story.txt\')\n-- usagi.read_json("no.json")'
+    const found = refsIn(text)
+    expect(found.map(r => r.kind === 'data' && r.name)).toEqual(['levels/01.json', 'story.txt'])
+    expect(text.slice(found[0]!.from, found[0]!.to)).toBe('"levels/01.json"')
+    const has: Assets = { sounds: [], music: [], code: [], data: ['levels/01.json'], sheet: null }
+    expect(found.map(r => exists(r, has))).toEqual([true, false])
+    expect(dataMeant('levels/01', has)).toBe('levels/01.json')
+    expect(dataMeant('levels', has)).toBe(null)
   })
 })
 

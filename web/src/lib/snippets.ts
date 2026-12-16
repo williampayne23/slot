@@ -60,7 +60,7 @@ export function animatable(r: Region): boolean {
   return r.rows === 1 && r.cols > 1
 }
 
-export const BUTTONS = ['BTN1', 'BTN2', 'BTN3', 'LEFT', 'RIGHT', 'UP', 'DOWN'] as const
+export const BUTTONS = ['BTN1', 'BTN2', 'BTN3', 'BTN4', 'L', 'R', 'LEFT', 'RIGHT', 'UP', 'DOWN'] as const
 
 export interface SoundUse {
   volume: number

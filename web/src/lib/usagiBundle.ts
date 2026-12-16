@@ -24,6 +24,20 @@ export function bundled(path: string[]): boolean {
   return path[0] === 'sfx' && ends('.wav')
 }
 
+/**
+ * Gives a packed game a name to keep its saves under when it has not chosen one. Without it the
+ * runtime names a bundle by its contents, so `usagi.save` data is lost as soon as any file of
+ * the game changes. A game that sets `game_id` itself, in any of the three places, is left alone.
+ */
+export function nameSaves(files: Map<string, Uint8Array>, game: string) {
+  const text = (name: string) => new TextDecoder().decode(files.get(name) ?? new Uint8Array())
+  const conf = text('usagi.conf')
+  if (/\bgame_id\b/.test(text('main.lua')) || /^\s*game_id\s*=/m.test(conf)) return
+  const slug = game.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'game'
+  const line = `game_id = com.usagiengine.${slug}\n`
+  files.set('usagi.conf', new TextEncoder().encode(conf && !conf.endsWith('\n') ? `${conf}\n${line}` : conf + line))
+}
+
 export function bundle(files: Map<string, Uint8Array>): Uint8Array {
   const encoder = new TextEncoder()
   const entries = [...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))

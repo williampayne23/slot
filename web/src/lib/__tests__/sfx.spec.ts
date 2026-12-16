@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RATE, emptyPattern, emptySong, hertz, inScale, noteName, patternIn, playedSteps, render, renderSong, rowSeconds, snap, songIn, songToWav, toWav } from '../sfx'
+import { RATE, emptyPattern, emptySong, hertz, inScale, noteName, patternIn, playedSteps, render, renderSong, rowSeconds, shiftPitch, snap, songIn, songToWav, toWav, transposed, laid, PITCHES } from '../sfx'
 
 function tune() {
   const p = emptyPattern()
@@ -70,6 +70,25 @@ describe('a sound made in the page', () => {
     expect(snap(4, 0, 'major')).toBe(4)
     expect(snap(13, 0, 'minor pentatonic')).toBe(12)
     expect(snap(6, 0, 'every note')).toBe(6)
+  })
+  it('moves notes along the scale, together', () => {
+    expect(shiftPitch(0, 2, 0, 'major')).toBe(4)
+    expect(shiftPitch(4, -1, 0, 'major')).toBe(2)
+    expect(shiftPitch(5, 3, 0, 'every note')).toBe(8)
+    expect(shiftPitch(0, -1, 0, 'major')).toBeNull()
+    const notes = [{ pitch: 0, volume: 5 }, { pitch: null, volume: 3 }, { pitch: PITCHES - 3, volume: 7 }]
+    expect(transposed(notes, 1, 0, 'every note').map(s => s.pitch)).toEqual([1, null, PITCHES - 2])
+    // The top note has only two places to go, so both go two and the gap between them is kept.
+    expect(transposed(notes, 9, 0, 'every note').map(s => s.pitch)).toEqual([2, null, PITCHES - 1])
+    expect(transposed(notes, -4, 0, 'every note').map(s => s.pitch)).toEqual([0, null, PITCHES - 3])
+    expect(transposed(notes, 1, 0, 'every note')[2]!.volume).toBe(7)
+  })
+  it('lays moved notes over the others, rests leaving what is under them', () => {
+    const under = [0, 1, 2, 3].map(pitch => ({ pitch, volume: 5 }))
+    const over = [{ pitch: 20, volume: 7 }, { pitch: null, volume: 5 }, { pitch: 22, volume: 6 }]
+    expect(laid(under, over, 1).map(s => s.pitch)).toEqual([0, 20, 2, 22])
+    expect(laid(under, over, 1)[1]!.volume).toBe(7)
+    expect(laid(under, over, 3).map(s => s.pitch)).toEqual([0, 1, 2, 20])
   })
 })
 

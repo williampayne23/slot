@@ -22,7 +22,9 @@
     <div id="note">Loading…</div>
     <script>
       // The page that embeds this one packs a game and posts it here; this page only plays it.
-      // One game per load: to run again the embedding page loads this one afresh.
+      // One game per load: to run again the embedding page loads this one afresh. The game is
+      // laid out as loose files, which the runtime watches: a file sent again while the game runs
+      // is rewritten and the game takes the change up without starting over.
       const canvas = document.getElementById('canvas')
       const note = document.getElementById('note')
       let started = false
@@ -64,11 +66,77 @@
         },
       }
 
+      function put(path, bytes) {
+        const at = '/game/' + path
+        Module.FS.mkdirTree(at.slice(0, at.lastIndexOf('/')))
+        Module.FS.writeFile(at, new Uint8Array(bytes))
+      }
+
+      // The runtime writes the game's State table out as it changes; pass each change on.
+      let lastState = null
+      function watchState() {
+        let text
+        try {
+          text = Module.FS.readFile('/state.json', { encoding: 'utf8' })
+        } catch {
+          return
+        }
+        if (text !== lastState) {
+          lastState = text
+          parent.postMessage({ type: 'usagi-state', text }, location.origin)
+        }
+        // The buttons the game asked for with usagi.button, whenever the list changes.
+        try {
+          const buttons = Module.FS.readFile('/buttons.json', { encoding: 'utf8' })
+          if (buttons !== lastButtons) {
+            lastButtons = buttons
+            parent.postMessage({ type: 'usagi-buttons', labels: JSON.parse(buttons) }, location.origin)
+          }
+        } catch {
+        }
+        // A save state that was asked for is handed over once the runtime has written it.
+        if (snapAsked === null) return
+        try {
+          const state = Module.FS.readFile('/snap.json', { encoding: 'utf8' })
+          Module.FS.unlink('/snap.json')
+          parent.postMessage({ type: 'usagi-snap', id: snapAsked, text: state }, location.origin)
+          snapAsked = null
+        } catch {
+        }
+      }
+      let snapAsked = null
+      let lastButtons = null
+
+      // A change to State is left for the runtime to make, after any it has not yet got to.
+      function ask(path, value) {
+        let waiting = []
+        try {
+          waiting = JSON.parse(Module.FS.readFile('/state-set.json', { encoding: 'utf8' }))
+        } catch {
+        }
+        Module.FS.writeFile('/state-set.json', JSON.stringify([...waiting, { path, value }]))
+      }
+
       window.addEventListener('message', e => {
         if (e.origin !== location.origin || e.source !== parent) return
+        if (e.data?.type === 'usagi-file' && started) return put(e.data.path, e.data.bytes)
+        if (e.data?.type === 'usagi-set' && started) return ask(e.data.path, e.data.value)
+        // Lua typed at the console, a save state to take, and one to put back: each is left as a
+        // file for the runtime, which looks for them a few times a second.
+        if (e.data?.type === 'usagi-eval' && started) return Module.FS.writeFile('/run.lua', String(e.data.code))
+        // One of the game's own buttons pressed: its label, for the runtime to call its function.
+        if (e.data?.type === 'usagi-press' && started) return Module.FS.writeFile('/press.txt', String(e.data.label))
+        if (e.data?.type === 'usagi-restore' && started) return Module.FS.writeFile('/snap-restore.json', String(e.data.text))
+        if (e.data?.type === 'usagi-snap' && started) {
+          snapAsked = e.data.id
+          return Module.FS.writeFile('/snap-take', '')
+        }
+        // Holding the game still, and letting it on a frame at a time: the runtime reads this each frame.
+        if (e.data?.type === 'usagi-hold' && started) return Module.FS.writeFile('/debug.json', JSON.stringify({ paused: !!e.data.paused, steps: e.data.steps | 0 }))
         if (e.data?.type !== 'usagi-run' || started) return
         started = true
-        Module.FS.writeFile('/game.usagi', new Uint8Array(e.data.bundle))
+        for (const [path, bytes] of e.data.files) put(path, bytes)
+        setInterval(watchState, 150)
         if (Module.audioContext?.state === 'suspended') Module.audioContext.resume()
         try {
           Module.callMain([])
