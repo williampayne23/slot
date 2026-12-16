@@ -12,7 +12,9 @@ set -e
 root=$(cd "$(dirname "$0")/../.." && pwd)
 src=${USAGI_SRC:-$root/target/usagi/src}
 toolchain=$(dirname "$(readlink -f "$(command -v emcc)")")/../share/emscripten/cmake/Modules/Platform/Emscripten.cmake
-export EM_CACHE=${EM_CACHE:-$HOME/.cache/emscripten-slot}
+# A cache made by another emscripten version fails at the link with missing headers, so the
+# cache is kept per version.
+export EM_CACHE=${EM_CACHE:-$HOME/.cache/emscripten-slot-506}
 mkdir -p "$EM_CACHE"
 cd "$src"
 CMAKE_TOOLCHAIN_FILE=$toolchain \

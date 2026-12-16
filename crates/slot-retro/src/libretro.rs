@@ -396,6 +396,8 @@ pub struct LibretroCore {
     state_size: Option<(usize, usize)>,
     /// The core only starts its cart on the first frame, which wipes a state loaded before it.
     starts_on_first_frame: bool,
+    /// The core has X and Y buttons of its own, so they are not turbo A and B.
+    takes_xy: bool,
     ran: bool,
     _lib: Library,
 }
@@ -544,6 +546,9 @@ impl LibretroCore {
             starts_on_first_frame: dylib
                 .file_name()
                 .is_some_and(|n| n.to_string_lossy().starts_with("fake08")),
+            takes_xy: dylib
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("usagi")),
             ran: false,
             _lib: lib,
         })
@@ -625,6 +630,10 @@ impl Drop for LibretroCore {
 impl RetroCore for LibretroCore {
     fn set_option(&mut self, key: &str, value: &str) {
         LibretroCore::set_option(self, key, value);
+    }
+
+    fn takes_xy(&self) -> bool {
+        self.takes_xy
     }
 
     fn load(&mut self, rom: &Path) -> Result<(), CoreError> {

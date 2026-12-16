@@ -35,6 +35,13 @@ fn a_gba_has_twelve_buttons_and_a_game_boy_ten() {
 }
 
 #[test]
+fn a_usagi_game_has_the_shoulder_buttons() {
+    assert_eq!(GameButton::of(Platform::Usagi).len(), 12);
+    assert!(GameButton::of(Platform::Usagi).contains(&GameButton::L));
+    assert!(GameButton::of(Platform::Usagi).contains(&GameButton::R));
+}
+
+#[test]
 fn every_console_button_starts_on_the_device_button_of_its_name() {
     let c = Controls::default();
     assert_eq!(c.game(GameButton::A), plain(Device::A));

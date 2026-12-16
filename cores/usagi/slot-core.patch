@@ -27,6 +27,224 @@ index afb7dfe..28eb6e6 100644
  panic = "abort"
 +
 +[workspace]
+diff --git a/meta/usagi.lua b/meta/usagi.lua
+index d285ebf..0920647 100644
+--- a/meta/usagi.lua
++++ b/meta/usagi.lua
+@@ -361,7 +361,10 @@ function music.mutate(volume, pitch, pan) end
+ ---- DOWN:  arrow down, S, dpad down, left stick down
+ ---- BTN1:  Z, J; gamepad south face (Xbox A, PS Cross)
+ ---- BTN2:  X, K; gamepad east face  (Xbox B, PS Circle)
+----- BTN3:  C, L; gamepad north + west face (Xbox Y/X, PS Triangle/Square)
++---- BTN3:  C, L; gamepad north face (Xbox Y, PS Triangle); X on the handheld
++---- BTN4:  V, I; gamepad west face (Xbox X, PS Square); Y on the handheld
++---- L:     Q, U; left shoulder
++---- R:     E, O; right shoulder
+ ---
+ ---Mouse buttons (separate from the action constants above):
+ ---
+@@ -382,6 +385,9 @@ function music.mutate(volume, pitch, pan) end
+ ---@field BTN1             integer
+ ---@field BTN2             integer
+ ---@field BTN3             integer
++---@field BTN4             integer
++---@field L                integer
++---@field R                integer
+ ---@field MOUSE_LEFT       integer
+ ---@field MOUSE_RIGHT      integer
+ ---@field MOUSE_MIDDLE     integer
+@@ -465,19 +471,19 @@ function music.mutate(volume, pitch, pan) end
+ input = {}
+ 
+ ---Returns true the frame any source bound to `action` first went down.
+----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
++---@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3 / BTN4 / L / R
+ ---@return boolean
+ function input.pressed(action) end
+ 
+ ---Returns true while any source bound to `action` is held.
+----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
++---@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3 / BTN4 / L / R
+ ---@return boolean
+ function input.held(action) end
+ 
+ ---Returns true the frame any source bound to `action` first went up
+ ---(transitioned from held to released). Mirrors `input.pressed` for the
+ ---release edge.
+----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
++---@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3 / BTN4 / L / R
+ ---@return boolean
+ function input.released(action) end
+ 
+@@ -486,7 +492,7 @@ function input.released(action) end
+ ---player set via the pause menu's Configure Keys flow. Useful for
+ ---rendering contextual control prompts. Returns `nil` for unknown
+ ---actions or when the active source has no binding for `action`.
+----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
++---@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3 / BTN4 / L / R
+ ---@return string?
+ function input.mapping_for(action) end
+ 
+@@ -658,6 +664,15 @@ function usagi.to_json(t) end
+ ---@param callback fun(): boolean?  called on selection; return true to keep the menu open
+ function usagi.menu_item(label, callback) end
+ 
++---Adds a button beside the game while it plays in the editor. Pressing
++---it calls `callback`. Use it for tools while you make the game:
++---`usagi.button("Heal", function() State.health.val = 6 end)`. Nothing
++---shows on the handheld, so it is safe to leave in. Asking again with the
++---same label replaces the function.
++---@param label string    what the button says
++---@param callback fun()  called when the button is pressed
++function usagi.button(label, callback) end
++
+ ---Wipes every Lua-registered menu item. Rarely needed in practice:
+ ---items auto-clear on `_init` re-run. Call manually if you want to
+ ---swap the registered items mid-game.
+diff --git a/src/api.rs b/src/api.rs
+index fa0a121..ad45040 100644
+--- a/src/api.rs
++++ b/src/api.rs
+@@ -4,7 +4,8 @@
+ 
+ use crate::config::{DEFAULT_SPRITE_SIZE, Resolution};
+ use crate::input::{
+-    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
++    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_BTN4, ACTION_DOWN, ACTION_L, ACTION_LEFT, ACTION_R,
++    ACTION_RIGHT, ACTION_UP,
+     KEY_TABLE, MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT,
+ };
+ use crate::shader::{ShaderManager, ShaderValue};
+@@ -172,6 +173,9 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
+     input.set("BTN1", ACTION_BTN1)?;
+     input.set("BTN2", ACTION_BTN2)?;
+     input.set("BTN3", ACTION_BTN3)?;
++    input.set("BTN4", ACTION_BTN4)?;
++    input.set("L", ACTION_L)?;
++    input.set("R", ACTION_R)?;
+     input.set("MOUSE_LEFT", MOUSE_LEFT)?;
+     input.set("MOUSE_RIGHT", MOUSE_RIGHT)?;
+     input.set("MOUSE_MIDDLE", MOUSE_MIDDLE)?;
+diff --git a/src/buttons.rs b/src/buttons.rs
+new file mode 100644
+index 0000000..9dfe7f7
+--- /dev/null
++++ b/src/buttons.rs
+@@ -0,0 +1,114 @@
++//! Buttons a game puts in the editor that plays it.
++//!
++//! `usagi.button("Spawn enemy", function() ... end)` asks for a button with
++//! that label beside the running game in slot's editor; pressing it calls the
++//! function. They are tools for whoever is making the game: nothing on the
++//! handheld shows them, so the call is safe to leave in.
++//!
++//! The list lives in the Lua registry, so it goes when the VM is rebuilt on
++//! reset. A live reload re-runs the game's files in the same VM, so asking
++//! again for a label that is already there replaces its function where a
++//! second button would be wrong.
++
++use mlua::prelude::*;
++
++const LIST: &str = "usagi.buttons";
++
++fn list(lua: &Lua) -> LuaResult<LuaTable> {
++    if let Ok(LuaValue::Table(t)) = lua.named_registry_value::<LuaValue>(LIST) {
++        return Ok(t);
++    }
++    let t = lua.create_table()?;
++    lua.set_named_registry_value(LIST, &t)?;
++    Ok(t)
++}
++
++/// Installs `usagi.button` on the `usagi` table `api::setup_api` made.
++pub fn register_api(lua: &Lua) -> LuaResult<()> {
++    let usagi: LuaTable = lua.globals().get("usagi")?;
++    let button = lua.create_function(|lua, (label, pressed): (LuaString, LuaFunction)| {
++        let label = label.to_string_lossy();
++        let all = list(lua)?;
++        for entry in all.sequence_values::<LuaTable>() {
++            let entry = entry?;
++            if entry.get::<String>(1)? == label {
++                return entry.set(2, pressed);
++            }
++        }
++        let entry = lua.create_table()?;
++        entry.set(1, label)?;
++        entry.set(2, pressed)?;
++        all.raw_push(entry)
++    })?;
++    usagi.set(
++        "button",
++        crate::api::wrap(lua, button, "usagi.button", &["string", "function"])?,
++    )
++}
++
++/// The labels, in the order they were asked for.
++#[cfg_attr(not(target_os = "emscripten"), allow(dead_code))]
++pub fn labels(lua: &Lua) -> Vec<String> {
++    let Ok(all) = list(lua) else {
++        return Vec::new();
++    };
++    all.sequence_values::<LuaTable>()
++        .filter_map(|entry| entry.ok()?.get::<String>(1).ok())
++        .collect()
++}
++
++/// Calls the function of the button with this label. Says nothing of a label
++/// that is not there: the button may have gone since the page drew it.
++#[cfg_attr(not(target_os = "emscripten"), allow(dead_code))]
++pub fn press(lua: &Lua, label: &str) -> LuaResult<()> {
++    for entry in list(lua)?.sequence_values::<LuaTable>() {
++        let entry = entry?;
++        if entry.get::<String>(1)? == label {
++            return entry.get::<LuaFunction>(2)?.call::<()>(());
++        }
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn lua() -> Lua {
++        let lua = Lua::new();
++        crate::api::setup_api(&lua, false).unwrap();
++        register_api(&lua).unwrap();
++        lua
++    }
++
++    #[test]
++    fn a_button_calls_its_function() {
++        let lua = lua();
++        lua.load("n = 0; usagi.button('Add', function() n = n + 1 end); usagi.button('Ten', function() n = n + 10 end)")
++            .exec()
++            .unwrap();
++        assert_eq!(labels(&lua), vec!["Add", "Ten"]);
++        press(&lua, "Ten").unwrap();
++        press(&lua, "Add").unwrap();
++        press(&lua, "Gone").unwrap();
++        assert_eq!(lua.globals().get::<i64>("n").unwrap(), 11);
++    }
++
++    #[test]
++    fn asking_again_replaces_the_function() {
++        let lua = lua();
++        lua.load("usagi.button('Go', function() n = 1 end); usagi.button('Go', function() n = 2 end)")
++            .exec()
++            .unwrap();
++        assert_eq!(labels(&lua), vec!["Go"]);
++        press(&lua, "Go").unwrap();
++        assert_eq!(lua.globals().get::<i64>("n").unwrap(), 2);
++    }
++
++    #[test]
++    fn a_function_that_fails_says_so() {
++        let lua = lua();
++        lua.load("usagi.button('Bad', function() error('no') end)").exec().unwrap();
++        assert!(press(&lua, "Bad").is_err());
++    }
++}
 diff --git a/src/capture.rs b/src/capture.rs
 index 2f93135..9831bd4 100644
 --- a/src/capture.rs
@@ -116,10 +334,139 @@ index 0000000..e7d6161
 +    *SAVES.lock().unwrap_or_else(|e| e.into_inner()) = dir;
 +}
 diff --git a/src/input.rs b/src/input.rs
-index 1235de0..3f23378 100644
+index 1235de0..5179815 100644
 --- a/src/input.rs
 +++ b/src/input.rs
-@@ -1104,6 +1104,15 @@ impl InputState {
+@@ -23,6 +23,13 @@ pub const ACTION_DOWN: u32 = 4;
+ pub const ACTION_BTN1: u32 = 5;
+ pub const ACTION_BTN2: u32 = 6;
+ pub const ACTION_BTN3: u32 = 7;
++// slot: the rest of the handheld's play buttons, a fourth face button and
++// the two shoulders.
++pub const ACTION_BTN4: u32 = 8;
++pub const ACTION_L: u32 = 9;
++pub const ACTION_R: u32 = 10;
++/// How many actions there are. Ids run from 1 to this.
++pub const ACTION_COUNT: usize = 10;
+ 
+ // Mouse button IDs. Values match raylib's `MouseButton` enum so we can
+ // cast straight through; `setup_api` exposes them as `input.MOUSE_LEFT`
+@@ -167,7 +174,7 @@ struct Binding {
+ /// Add a new row and a matching `ACTION_*` constant to introduce a new
+ /// action; `is_valid_action` / `action_down` / `action_pressed` will
+ /// automatically include it.
+-const BINDINGS: [Binding; 7] = [
++const BINDINGS: [Binding; ACTION_COUNT] = [
+     // LEFT
+     Binding {
+         keys: &[KeyboardKey::KEY_LEFT, KeyboardKey::KEY_A],
+@@ -193,32 +200,42 @@ const BINDINGS: [Binding; 7] = [
+         axes: &[(GamepadAxis::GAMEPAD_AXIS_LEFT_Y, 1)],
+     },
+     // BTN1: Z or J on keyboard; south face button (Xbox A, PS Cross).
++    // slot: the shoulders are actions of their own (L and R), so they no
++    // longer double as BTN1 and BTN2.
+     Binding {
+         keys: &[KeyboardKey::KEY_Z, KeyboardKey::KEY_J],
+-        buttons: &[
+-            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
+-            GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1,
+-        ],
++        buttons: &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN],
+         axes: &[],
+     },
+     // BTN2: X or K on keyboard; east face button (Xbox B, PS Circle).
+     Binding {
+         keys: &[KeyboardKey::KEY_X, KeyboardKey::KEY_K],
+-        buttons: &[
+-            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
+-            GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
+-        ],
++        buttons: &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT],
+         axes: &[],
+     },
+-    // BTN3: C or L on keyboard; north + west face buttons on gamepad
+-    // (Xbox Y/X, PS Triangle/Square). Both faces fire BTN3 because either
+-    // is much easier to hit than reaching across the diamond from A.
++    // BTN3: C or L on keyboard; north face button (Xbox Y, PS Triangle).
++    // slot: west is BTN4 now, where upstream has both fire BTN3.
+     Binding {
+         keys: &[KeyboardKey::KEY_C, KeyboardKey::KEY_L],
+-        buttons: &[
+-            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP,
+-            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT,
+-        ],
++        buttons: &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP],
++        axes: &[],
++    },
++    // BTN4: V or I on keyboard; west face button (Xbox X, PS Square).
++    Binding {
++        keys: &[KeyboardKey::KEY_V, KeyboardKey::KEY_I],
++        buttons: &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT],
++        axes: &[],
++    },
++    // L: Q or U on keyboard; left shoulder.
++    Binding {
++        keys: &[KeyboardKey::KEY_Q, KeyboardKey::KEY_U],
++        buttons: &[GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1],
++        axes: &[],
++    },
++    // R: E or O on keyboard; right shoulder.
++    Binding {
++        keys: &[KeyboardKey::KEY_E, KeyboardKey::KEY_O],
++        buttons: &[GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1],
+         axes: &[],
+     },
+ ];
+@@ -231,14 +248,8 @@ fn binding(action: u32) -> Option<&'static Binding> {
+ // south (vs Xbox/PS where the primary lands on south). To make
+ // BTN1=primary and BTN2=cancel feel native on Switch, swap south/east
+ // for those two actions. Triggers (LB/RB) and BTN3 stay put.
+-const SWITCH_BTN1_BUTTONS: [GamepadButton; 2] = [
+-    GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
+-    GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1,
+-];
+-const SWITCH_BTN2_BUTTONS: [GamepadButton; 2] = [
+-    GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
+-    GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
+-];
++const SWITCH_BTN1_BUTTONS: [GamepadButton; 1] = [GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT];
++const SWITCH_BTN2_BUTTONS: [GamepadButton; 1] = [GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN];
+ 
+ /// Gamepad face buttons that fire `action` for the given family. Same
+ /// as the static `BINDINGS[i].buttons` for everyone except Switch on
+@@ -258,7 +269,9 @@ fn effective_face_buttons(action: u32, family: GamepadFamily) -> &'static [Gamep
+ 
+ /// Display names for `ACTION_*`, indexed by `action - 1`. Used by the
+ /// pause menu's Input views.
+-pub const ACTION_NAMES: [&str; 7] = ["LEFT", "RIGHT", "UP", "DOWN", "BTN1", "BTN2", "BTN3"];
++pub const ACTION_NAMES: [&str; ACTION_COUNT] = [
++    "LEFT", "RIGHT", "UP", "DOWN", "BTN1", "BTN2", "BTN3", "BTN4", "L", "R",
++];
+ 
+ fn key_label(k: KeyboardKey) -> &'static str {
+     crate::keymap::key_label(k).unwrap_or("?")
+@@ -486,8 +499,8 @@ pub fn binding_columns(
+     keymap: &Keymap,
+     pad_map: &PadMap,
+     family: GamepadFamily,
+-) -> [(&'static str, String, String); 7] {
+-    let mut out: [(&'static str, String, String); 7] =
++) -> [(&'static str, String, String); ACTION_COUNT] {
++    let mut out: [(&'static str, String, String); ACTION_COUNT] =
+         std::array::from_fn(|i| (ACTION_NAMES[i], String::new(), String::new()));
+     for (i, b) in BINDINGS.iter().enumerate() {
+         let action = (i + 1) as u32;
+@@ -981,7 +994,7 @@ pub struct InputState {
+     /// Per-action label for the currently-active source's primary
+     /// binding. Indexed by `action - 1`. Pre-computed in `sample` so
+     /// the `input.mapping_for` Lua closure stays cheap.
+-    mapping: [Option<&'static str>; 7],
++    mapping: [Option<&'static str>; ACTION_COUNT],
+     last_source: InputSource,
+     /// Slot of the most recently active gamepad, carried forward across
+     /// frames so glyphs stay stable when no input fires. `None` until
+@@ -1104,6 +1117,15 @@ impl InputState {
          self.gamepad_family
      }
  
@@ -135,12 +482,85 @@ index 1235de0..3f23378 100644
      pub fn action_down(&self, action: u32) -> bool {
          action
              .checked_sub(1)
+@@ -1279,6 +1301,9 @@ mod tests {
+             ACTION_BTN1,
+             ACTION_BTN2,
+             ACTION_BTN3,
++            ACTION_BTN4,
++            ACTION_L,
++            ACTION_R,
+         ] {
+             assert!(is_valid_action(a), "action {a} should be valid");
+         }
+@@ -1287,7 +1312,7 @@ mod tests {
+     #[test]
+     fn unknown_actions_are_not_valid() {
+         assert!(!is_valid_action(0));
+-        assert!(!is_valid_action(8));
++        assert!(!is_valid_action(ACTION_COUNT as u32 + 1));
+         assert!(!is_valid_action(99));
+         assert!(!is_valid_action(u32::MAX));
+     }
+@@ -1529,11 +1554,10 @@ mod tests {
+             !btn2_tokens.contains(&"B"),
+             "BTN2 must not still list 'B' (face-right): {btn2_gp}",
+         );
+-        // RB still appears for BTN2 since the trigger wasn't claimed.
+-        assert!(
+-            btn2_tokens.contains(&"RB"),
+-            "BTN2 keeps its RB default: {btn2_gp}",
+-        );
++        // slot: RB is R's own button now, so it is listed there and not on BTN2.
++        assert!(!btn2_tokens.contains(&"RB"), "BTN2 has no RB: {btn2_gp}");
++        let (_, _, r_gp) = &cols[ACTION_R as usize - 1];
++        assert_eq!(r_gp, "RB", "R keeps its RB default");
+     }
+ 
+     #[test]
+@@ -1556,9 +1580,21 @@ mod tests {
+         // BTN3 untouched on Nintendo.
+         let n_btn3 = effective_face_buttons(ACTION_BTN3, GamepadFamily::Nintendo);
+         assert_eq!(n_btn3.first().copied(), Some(GAMEPAD_BUTTON_RIGHT_FACE_UP));
+-        // Triggers (LB/RB) preserved across the swap.
+-        assert!(n_btn1.contains(&GAMEPAD_BUTTON_LEFT_TRIGGER_1));
+-        assert!(n_btn2.contains(&GAMEPAD_BUTTON_RIGHT_TRIGGER_1));
++        // slot: the shoulders are L and R on every family, and BTN4 is west.
++        assert_eq!(
++            effective_face_buttons(ACTION_L, GamepadFamily::Nintendo),
++            &[GAMEPAD_BUTTON_LEFT_TRIGGER_1]
++        );
++        assert_eq!(
++            effective_face_buttons(ACTION_R, GamepadFamily::Nintendo),
++            &[GAMEPAD_BUTTON_RIGHT_TRIGGER_1]
++        );
++        assert_eq!(
++            effective_face_buttons(ACTION_BTN4, GamepadFamily::Xbox),
++            &[GAMEPAD_BUTTON_RIGHT_FACE_LEFT]
++        );
++        assert!(!n_btn1.contains(&GAMEPAD_BUTTON_LEFT_TRIGGER_1));
++        assert!(!n_btn2.contains(&GAMEPAD_BUTTON_RIGHT_TRIGGER_1));
+     }
+ 
+     #[test]
+diff --git a/src/keymap.rs b/src/keymap.rs
+index ec4c657..2f44ec3 100644
+--- a/src/keymap.rs
++++ b/src/keymap.rs
+@@ -9,7 +9,7 @@ use sola_raylib::prelude::*;
+ #[cfg(not(target_os = "emscripten"))]
+ const KEYMAP_FILE: &str = "keymap.json";
+ 
+-const ACTION_COUNT: usize = 7;
++const ACTION_COUNT: usize = crate::input::ACTION_COUNT;
+ 
+ /// Per-action keyboard override. `overrides[i]` corresponds to action
+ /// id `i + 1` (matching the indexing scheme in `input::BINDINGS`).
 diff --git a/src/libretro.rs b/src/libretro.rs
 new file mode 100644
-index 0000000..177b090
+index 0000000..7a8df5d
 --- /dev/null
 +++ b/src/libretro.rs
-@@ -0,0 +1,404 @@
+@@ -0,0 +1,459 @@
 +//! The engine as a libretro core: the frontend loads a project's
 +//! `main.lua`, runs one frame per `retro_run`, and gets the picture as
 +//! XRGB8888 at the game's own size.
@@ -173,6 +593,8 @@ index 0000000..177b090
 +const PAD_RIGHT: c_uint = 7;
 +const PAD_A: c_uint = 8;
 +const PAD_X: c_uint = 9;
++const PAD_L: c_uint = 10;
++const PAD_R: c_uint = 11;
 +
 +#[repr(C)]
 +pub struct GameInfo {
@@ -431,7 +853,13 @@ index 0000000..177b090
 +}
 +
 +#[unsafe(no_mangle)]
-+pub extern "C" fn retro_reset() {}
++pub extern "C" fn retro_reset() {
++    CORE.with(|c| {
++        if let Some(session) = c.borrow_mut().session.as_mut() {
++            session.reset();
++        }
++    });
++}
 +
 +#[unsafe(no_mangle)]
 +pub extern "C" fn retro_run() {
@@ -454,7 +882,10 @@ index 0000000..177b090
 +        (input::ACTION_DOWN, &[PAD_DOWN]),
 +        (input::ACTION_BTN1, &[PAD_A]),
 +        (input::ACTION_BTN2, &[PAD_B]),
-+        (input::ACTION_BTN3, &[PAD_X, PAD_Y]),
++        (input::ACTION_BTN3, &[PAD_X]),
++        (input::ACTION_BTN4, &[PAD_Y]),
++        (input::ACTION_L, &[PAD_L]),
++        (input::ACTION_R, &[PAD_R]),
 +    ] {
 +        if ids.iter().any(|id| held(*id)) {
 +            down |= 1 << (action - 1);
@@ -512,17 +943,61 @@ index 0000000..177b090
 +
 +#[unsafe(no_mangle)]
 +pub extern "C" fn retro_serialize_size() -> usize {
-+    0
++    STATE_BYTES
++}
++
++/// A save state is the game's `State` table as text, after a short header:
++/// the word below, the game's mark (see `Session::state_mark`) and the length
++/// of the text. A frontend wants every state the same size, so the rest is
++/// zeros, and a `State` too big for it is not saved at all.
++const STATE_BYTES: usize = 64 * 1024;
++const STATE_WORD: &[u8; 4] = b"USG1";
++const STATE_HEAD: usize = 16;
++
++#[unsafe(no_mangle)]
++pub extern "C" fn retro_serialize(data: *mut c_void, size: usize) -> bool {
++    CORE.with(|c| {
++        let c = c.borrow();
++        let Some(session) = c.session.as_ref() else {
++            return false;
++        };
++        let text = session.save_state();
++        if data.is_null() || size < STATE_HEAD + text.len() {
++            return false;
++        }
++        let out = unsafe { std::slice::from_raw_parts_mut(data as *mut u8, size) };
++        out.fill(0);
++        out[..4].copy_from_slice(STATE_WORD);
++        out[4..12].copy_from_slice(&session.state_mark().to_le_bytes());
++        out[12..16].copy_from_slice(&(text.len() as u32).to_le_bytes());
++        out[STATE_HEAD..STATE_HEAD + text.len()].copy_from_slice(text.as_bytes());
++        true
++    })
 +}
 +
 +#[unsafe(no_mangle)]
-+pub extern "C" fn retro_serialize(_data: *mut c_void, _size: usize) -> bool {
-+    false
-+}
-+
-+#[unsafe(no_mangle)]
-+pub extern "C" fn retro_unserialize(_data: *const c_void, _size: usize) -> bool {
-+    false
++pub extern "C" fn retro_unserialize(data: *const c_void, size: usize) -> bool {
++    CORE.with(|c| {
++        let mut c = c.borrow_mut();
++        let Some(session) = c.session.as_mut() else {
++            return false;
++        };
++        if data.is_null() || size < STATE_HEAD {
++            return false;
++        }
++        let state = unsafe { std::slice::from_raw_parts(data as *const u8, size) };
++        let mark = u64::from_le_bytes(state[4..12].try_into().unwrap());
++        let len = u32::from_le_bytes(state[12..16].try_into().unwrap()) as usize;
++        // A state from before the game was edited is refused: the frontend
++        // then starts the game afresh, which shows the edit.
++        if &state[..4] != STATE_WORD || mark != session.state_mark() || STATE_HEAD + len > size {
++            return false;
++        }
++        match std::str::from_utf8(&state[STATE_HEAD..STATE_HEAD + len]) {
++            Ok(text) => session.load_state(text),
++            Err(_) => false,
++        }
++    })
 +}
 +
 +#[unsafe(no_mangle)]
@@ -546,7 +1021,7 @@ index 0000000..177b090
 +    0
 +}
 diff --git a/src/main.rs b/src/main.rs
-index a7d70b7..c2df1e6 100644
+index a7d70b7..65b1a1f 100644
 --- a/src/main.rs
 +++ b/src/main.rs
 @@ -24,7 +24,10 @@ mod font;
@@ -560,7 +1035,34 @@ index a7d70b7..c2df1e6 100644
  #[cfg(not(target_os = "emscripten"))]
  mod loveify;
  mod msg;
-@@ -411,3 +414,10 @@ fn run_templates_cmd(cmd: TemplatesCmd) -> Result<()> {
+@@ -36,8 +39,12 @@ mod project_name;
+ mod render;
+ mod save;
+ mod session;
++mod buttons;
++mod snapshot;
+ mod shader;
+ mod vfs;
++#[cfg(target_os = "emscripten")]
++mod watch;
+ 
+ // `tools` don't run on web
+ #[cfg(not(target_os = "emscripten"))]
+@@ -288,6 +295,13 @@ fn main() -> ExitCode {
+     // `web/shell.html` and `docs/web-build.md`.
+     #[cfg(target_os = "emscripten")]
+     {
++        // slot's editor lays a game out as loose files under `/game` instead, so
++        // it can be run with live reload: the page rewrites a file when it is
++        // saved and the running game picks the change up.
++        if Path::new("/game/main.lua").exists() {
++            let vfs = std::rc::Rc::new(FsBacked::from_script_path(Path::new("/game/main.lua")));
++            return finish(session::run(vfs, true));
++        }
+         return finish(start_session("/game.usagi", false));
+     }
+ 
+@@ -411,3 +425,10 @@ fn run_templates_cmd(cmd: TemplatesCmd) -> Result<()> {
          TemplatesCmd::Clear => templates::clear_cache(&root),
      }
  }
@@ -571,6 +1073,152 @@ index a7d70b7..c2df1e6 100644
 +pub extern "C" fn glfwJoystickIsGamepad(_jid: i32) -> i32 {
 +    0
 +}
+diff --git a/src/pad_map.rs b/src/pad_map.rs
+index 5cd1914..90aeed2 100644
+--- a/src/pad_map.rs
++++ b/src/pad_map.rs
+@@ -11,18 +11,25 @@
+ //! want).
+ 
+ use crate::game_id::GameId;
+-use crate::input::{ACTION_BTN1, ACTION_BTN2, ACTION_BTN3};
++use crate::input::{ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_BTN4, ACTION_L, ACTION_R};
+ use sola_raylib::prelude::*;
+ 
+ #[cfg(not(target_os = "emscripten"))]
+ const PAD_MAP_FILE: &str = "pad_map.json";
+ 
+ /// One slot per remappable action. Index 0 = BTN1, 1 = BTN2, 2 = BTN3.
+-pub const PAD_OVERRIDE_COUNT: usize = 3;
++pub const PAD_OVERRIDE_COUNT: usize = 6;
+ 
+ /// Action ids the pad config screen iterates over. Order matches the
+ /// `overrides` array indexing.
+-pub const PAD_ACTIONS: [u32; PAD_OVERRIDE_COUNT] = [ACTION_BTN1, ACTION_BTN2, ACTION_BTN3];
++pub const PAD_ACTIONS: [u32; PAD_OVERRIDE_COUNT] = [
++    ACTION_BTN1,
++    ACTION_BTN2,
++    ACTION_BTN3,
++    ACTION_BTN4,
++    ACTION_L,
++    ACTION_R,
++];
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct PadMap {
+diff --git a/src/pause.rs b/src/pause.rs
+index ebf6250..bfc6b79 100644
+--- a/src/pause.rs
++++ b/src/pause.rs
+@@ -54,7 +54,7 @@ use sola_raylib::prelude::*;
+ /// Number of abstract input actions (LEFT, RIGHT, UP, DOWN, BTN1,
+ /// BTN2, BTN3). Used to size the Tester snapshot and the Key Config
+ /// capture loop.
+-pub(crate) const ACTION_COUNT: usize = 7;
++pub(crate) const ACTION_COUNT: usize = crate::input::ACTION_COUNT;
+ 
+ /// Transitions emitted by the menu and applied by the session.
+ /// Anything touching the session, audio, or disk goes through here.
+@@ -974,12 +974,15 @@ mod tests {
+             KeyboardKey::KEY_J,
+             KeyboardKey::KEY_K,
+             KeyboardKey::KEY_L,
++            KeyboardKey::KEY_V,
++            KeyboardKey::KEY_Q,
++            KeyboardKey::KEY_E,
+         ];
+ 
+-        for key in &captures[..6] {
++        for key in &captures[..9] {
+             assert_eq!(capture(&mut m, &s, &k, *key), None);
+         }
+-        let final_action = capture(&mut m, &s, &k, captures[6]);
++        let final_action = capture(&mut m, &s, &k, captures[9]);
+         match final_action {
+             Some(PauseAction::SetKeymap(km)) => {
+                 for (i, key) in captures.iter().enumerate() {
+@@ -1126,12 +1129,15 @@ mod tests {
+             GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
+             GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
+             GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
++            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP,
++            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT,
++            GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1,
+         ];
+ 
+-        for btn in &captures[..2] {
++        for btn in &captures[..5] {
+             assert_eq!(capture_button(&mut m, &s, &k, &p, *btn), None);
+         }
+-        let final_action = capture_button(&mut m, &s, &k, &p, captures[2]);
++        let final_action = capture_button(&mut m, &s, &k, &p, captures[5]);
+         match final_action {
+             Some(PauseAction::SetGamepadMap(pm)) => {
+                 for (i, btn) in captures.iter().enumerate() {
+diff --git a/src/pause/input_tester.rs b/src/pause/input_tester.rs
+index e400766..898bc6f 100644
+--- a/src/pause/input_tester.rs
++++ b/src/pause/input_tester.rs
+@@ -9,7 +9,8 @@ use super::PauseAction;
+ use super::PauseMenu;
+ use super::inputs::{Maps, MenuInputs};
+ use crate::input::{
+-    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
++    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_BTN4, ACTION_DOWN, ACTION_L, ACTION_LEFT, ACTION_R,
++    ACTION_RIGHT, ACTION_UP,
+     GamepadFamily, binding_columns,
+ };
+ use crate::palette;
+@@ -43,7 +44,7 @@ impl PauseMenu {
+         let btn_cell = 12.0_f32;
+         let gap = 2.0_f32;
+         let dpad_w = dpad_cell * 3.0 + gap * 2.0;
+-        let btn_w = btn_cell * 3.0 + gap * 2.0;
++        let btn_w = btn_cell * 4.0 + gap * 3.0;
+         let cluster_gap = 16.0_f32;
+         let cluster_total = dpad_w + cluster_gap + btn_w;
+         let dpad_x = ((res.w - cluster_total) * 0.5).round();
+@@ -105,13 +106,20 @@ impl PauseMenu {
+         // cluster reads like a gamepad face. Numbered for clarity.
+         let btn_x = dpad_x + dpad_w + cluster_gap;
+         let dpad_h = dpad_cell * 3.0 + gap * 2.0;
+-        let btn_y = dpad_y + (dpad_h - btn_cell) * 0.5;
++        // slot: two rows, the shoulders above the ends of the face buttons.
++        let rows_h = btn_cell * 2.0 + gap;
++        let top_y = dpad_y + (dpad_h - rows_h) * 0.5;
++        let btn_y = top_y + btn_cell + gap;
++        let step = btn_cell + gap;
+         let btn_cells = [
+-            (btn_x, ACTION_BTN1, "1"),
+-            (btn_x + btn_cell + gap, ACTION_BTN2, "2"),
+-            (btn_x + (btn_cell + gap) * 2.0, ACTION_BTN3, "3"),
++            (btn_x, top_y, ACTION_L, "L"),
++            (btn_x + step * 3.0, top_y, ACTION_R, "R"),
++            (btn_x, btn_y, ACTION_BTN1, "1"),
++            (btn_x + step, btn_y, ACTION_BTN2, "2"),
++            (btn_x + step * 2.0, btn_y, ACTION_BTN3, "3"),
++            (btn_x + step * 3.0, btn_y, ACTION_BTN4, "4"),
+         ];
+-        for (cx, action, label) in btn_cells {
++        for (cx, btn_y, action, label) in btn_cells {
+             let on = self.tester_input[action as usize - 1];
+             draw_box(d, cx, btn_y, btn_cell, on);
+             // Centered digit; black on filled, white on outlined so
+@@ -144,7 +152,13 @@ impl PauseMenu {
+         let name_x = (res.w * 0.15).round();
+         let kb_x = (res.w * 0.29).round();
+         let gp_x = (res.w * 0.52).round();
+-        for (name, kb, gp) in binding_columns(maps.keymap, maps.pad_map, gamepad_family).iter() {
++        // slot: the four directions are left out of the table. With ten
++        // actions it no longer fits a 160-high screen, and the D-pad above
++        // already shows them.
++        for (name, kb, gp) in binding_columns(maps.keymap, maps.pad_map, gamepad_family)
++            .iter()
++            .skip(4)
++        {
+             d.draw_text_ex(font, name, Vector2::new(name_x, list_y), size, 0.0, white);
+             d.draw_text_ex(font, kb, Vector2::new(kb_x, list_y), size, 0.0, white);
+             d.draw_text_ex(font, gp, Vector2::new(gp_x, list_y), size, 0.0, white);
 diff --git a/src/pause/inputs.rs b/src/pause/inputs.rs
 index 2855212..d69404a 100644
 --- a/src/pause/inputs.rs
@@ -600,6 +1248,42 @@ index 2855212..d69404a 100644
      let alt_held =
          rl.is_key_down(KeyboardKey::KEY_LEFT_ALT) || rl.is_key_down(KeyboardKey::KEY_RIGHT_ALT);
      let enter = rl.is_key_pressed(KeyboardKey::KEY_ENTER) && !alt_held;
+diff --git a/src/pause/key_config.rs b/src/pause/key_config.rs
+index 8dfbe61..9382b08 100644
+--- a/src/pause/key_config.rs
++++ b/src/pause/key_config.rs
+@@ -167,9 +167,22 @@ impl PauseMenu {
+             .iter()
+             .map(|(_, name, label)| font.measure_text(&format!("{name}: {label}"), size, 0.0).x)
+             .fold(0.0_f32, f32::max);
+-        let item_x = ((res.w - widest) * 0.5).round();
++        // slot: with ten actions the list is too tall for a small screen,
++        // so it wraps into a second column when it would run into the footer.
++        let room = res.h - y - (size + 8.0) * 2.0;
++        let per_column = if entries.len() as f32 * line_h > room {
++            entries.len().div_ceil(2)
++        } else {
++            entries.len()
++        };
++        let columns = entries.len().div_ceil(per_column) as f32;
++        let column_w = widest + 16.0;
++        let first_x = ((res.w - column_w * columns + 16.0) * 0.5).round();
++        let top = y;
+ 
+         for (i, name, label) in entries {
++            let item_x = first_x + column_w * (i / per_column) as f32;
++            y = top + line_h * (i % per_column) as f32;
+             let line = format!("{name}: {label}");
+             // Highlight the current row so the eye snaps to it
+             // without parsing the header.
+@@ -183,7 +196,6 @@ impl PauseMenu {
+                 );
+             }
+             d.draw_text_ex(font, &line, Vector2::new(item_x, y), size, 0.0, color);
+-            y += line_h;
+         }
+ 
+         // Footer with the three keyboard hotkeys. At the default
 diff --git a/src/save.rs b/src/save.rs
 index 2a40458..ce5a736 100644
 --- a/src/save.rs
@@ -615,10 +1299,22 @@ index 2a40458..ce5a736 100644
      // qualifier and organization keep the path short on macOS. We get
      // `~/Library/Application Support/<game_id>` instead of
 diff --git a/src/session.rs b/src/session.rs
-index 8225ec3..dd251f5 100644
+index 8225ec3..68287f1 100644
 --- a/src/session.rs
 +++ b/src/session.rs
-@@ -646,9 +646,11 @@ fn read_config(lua: &Lua, vfs: Option<&dyn VirtualFs>, last_error: &mut Option<S
+@@ -576,6 +576,11 @@ fn install_core_apis(lua: &Lua, dev: bool, vfs: &Rc<dyn VirtualFs>) -> crate::Re
+     setup_api(lua, dev)?;
+     install_require(lua, vfs.clone())?;
+     register_data_api(lua, vfs.clone())?;
++    crate::buttons::register_api(lua)?;
++    #[cfg(target_os = "emscripten")]
++    if dev {
++        crate::watch::install_print(lua)?;
++    }
+     Ok(())
+ }
+ 
+@@ -646,9 +651,11 @@ fn read_config(lua: &Lua, vfs: Option<&dyn VirtualFs>, last_error: &mut Option<S
  /// resources (`rt`, `sprites`) must come before `rl`. Otherwise `rl`'s
  /// `Drop` calls `CloseWindow` first, killing the GL context, and the
  /// subsequent texture unloads segfault.
@@ -631,7 +1327,7 @@ index 8225ec3..dd251f5 100644
      sprites: SpriteSheet,
      /// Owns the active post-process `Shader` (a GPU resource) so its
      /// `Drop` (UnloadShader) runs while the GL context is still alive.
-@@ -830,7 +832,7 @@ struct Session {
+@@ -830,7 +837,7 @@ struct Session {
  }
  
  impl Session {
@@ -640,7 +1336,7 @@ index 8225ec3..dd251f5 100644
          // Log the engine version once at boot so user-submitted bug
          // reports (console / terminal) carry the version stamp without
          // the user having to remember `usagi --version`. Same string
-@@ -914,7 +916,8 @@ impl Session {
+@@ -914,7 +921,8 @@ impl Session {
          // Placeholder backing-store size (also what web keeps, upscaled by
          // the shell's CSS). Native re-sizes the window to a display-relative
          // integer scale after the window exists; see below.
@@ -650,7 +1346,7 @@ index 8225ec3..dd251f5 100644
  
          // `.resizable()` is desktop-only: on emscripten
          // they fight the JS shell's CSS scaling. `.resizable()` makes
-@@ -996,8 +999,11 @@ impl Session {
+@@ -996,8 +1004,11 @@ impl Session {
          // (60 Hz on most monitors). Don't call `set_target_fps`: raylib's
          // implementation uses `emscripten_sleep` for the pacing wait,
          // which requires ASYNCIFY (we deliberately don't link with it).
@@ -663,7 +1359,7 @@ index 8225ec3..dd251f5 100644
          // Don't let resizing shrink the window below the game's native
          // resolution: smaller than that and `pixel_perfect` falls below 1×.
          #[cfg(not(target_os = "emscripten"))]
-@@ -1066,10 +1072,14 @@ impl Session {
+@@ -1066,10 +1077,14 @@ impl Session {
          // registered against an `Rc<RefCell<MusicLibrary>>` that the
          // session also holds, so user calls flow through the same
          // library that the engine drives every frame.
@@ -682,7 +1378,7 @@ index 8225ec3..dd251f5 100644
  
          // Per-channel volumes are applied to the libraries below.
          // Master volume stays at raylib's default (1.0) so the channel
-@@ -1120,6 +1130,7 @@ impl Session {
+@@ -1120,6 +1135,7 @@ impl Session {
  
          Ok(Self {
              rt,
@@ -690,7 +1386,7 @@ index 8225ec3..dd251f5 100644
              sprites,
              font,
              user_font,
-@@ -1173,9 +1184,41 @@ impl Session {
+@@ -1173,9 +1189,41 @@ impl Session {
          })
      }
  
@@ -733,7 +1429,14 @@ index 8225ec3..dd251f5 100644
          if self.rl.window_should_close() || self.should_quit || self.lua_quit_requested.get() {
              return false;
          }
-@@ -1192,7 +1235,11 @@ impl Session {
+@@ -1189,10 +1237,18 @@ impl Session {
+         if self.reload {
+             self.maybe_reload_assets();
+         }
++        #[cfg(target_os = "emscripten")]
++        if self.dev {
++            crate::watch::tick(&self.lua);
++        }
          self.apply_lua_fullscreen_request();
          self.handle_global_shortcuts();
  
@@ -746,7 +1449,7 @@ index 8225ec3..dd251f5 100644
          if self.config.pause_menu {
              let menu_labels = crate::menu_items::snapshot_labels(&self.menu_items);
              let pause_action = self.pause.update(
-@@ -1269,6 +1316,9 @@ impl Session {
+@@ -1269,6 +1325,9 @@ impl Session {
                  prior_pad: prior_state.last_pad(),
              },
          );
@@ -756,7 +1459,23 @@ index 8225ec3..dd251f5 100644
          // Refresh the swallow mask while the menu is up or just
          // closed; otherwise drain it as the player releases each
          // suppressed input. Apply before storing so user Lua never
-@@ -1340,7 +1390,16 @@ impl Session {
+@@ -1315,7 +1374,14 @@ impl Session {
+             self.effects.borrow_mut().tick(dt);
+             let frozen = self.effects.borrow().frozen();
+             let scaled_dt = dt * self.effects.borrow().time_scale();
+-            if !frozen {
++            // slot's editor can hold the game still and let it on a frame at a
++            // time. The picture is still drawn, so a change made to State
++            // while it is held shows.
++            #[cfg(target_os = "emscripten")]
++            let held = self.dev && crate::watch::held();
++            #[cfg(not(target_os = "emscripten"))]
++            let held = false;
++            if !frozen && !held {
+                 self.run_update(scaled_dt);
+             }
+             self.run_draw(dt, fps);
+@@ -1340,7 +1406,16 @@ impl Session {
              self.screen_pixels = crate::pixels::Pixels::from_render_texture(&self.rt);
          }
  
@@ -774,7 +1493,40 @@ index 8225ec3..dd251f5 100644
          // Cheap when USAGI_VERBOSE is off: the sampler short-circuits
          // before touching mlua's allocator. Passing `&self.lua` rather
          // than a pre-fetched `used_memory()` keeps the off-path at a
-@@ -3037,3 +3096,24 @@ mod tests {
+@@ -1522,6 +1597,32 @@ impl Session {
+         )
+     }
+ 
++    /// The game's `State` as a save state. See `snapshot`.
++    pub(crate) fn save_state(&self) -> String {
++        crate::snapshot::save(&self.lua)
++    }
++
++    /// Puts a save state back. False when the text is not one.
++    pub(crate) fn load_state(&mut self, text: &str) -> bool {
++        crate::snapshot::restore(&self.lua, text)
++    }
++
++    /// A number that changes when the game's code or data files do. A save
++    /// state is only good for the game it was taken from: after an edit the
++    /// saved `State` may not suit the new code, and would hide the change.
++    pub(crate) fn state_mark(&self) -> u64 {
++        let stamp = |t: Option<std::time::SystemTime>| {
++            t.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
++                .map_or(0, |d| d.as_nanos() as u64)
++        };
++        stamp(self.vfs.freshest_lua_mtime()).rotate_left(1) ^ stamp(self.vfs.freshest_data_mtime())
++    }
++
++    /// Starts the game over, as the frontend's reset asks.
++    pub(crate) fn reset(&mut self) {
++        self.reset_game();
++    }
++
+     fn reset_game(&mut self) {
+         self.pause.close();
+         self.effects.borrow_mut().reset();
+@@ -3037,3 +3138,24 @@ mod tests {
          assert_eq!(lua.globals().get::<f32>("W").unwrap(), 400.0);
      }
  }
@@ -797,5 +1549,529 @@ index 8225ec3..dd251f5 100644
 +            audio as *const RaylibAudio as usize,
 +            std::sync::atomic::Ordering::Release,
 +        );
++    }
++}
+diff --git a/src/snapshot.rs b/src/snapshot.rs
+new file mode 100644
+index 0000000..b7cccec
+--- /dev/null
++++ b/src/snapshot.rs
+@@ -0,0 +1,212 @@
++//! A game's `State` table written out as text and read back: slot's save
++//! states. The handheld keeps one when a game is put away, and takes them for
++//! rewind, through the libretro core; the editor keeps them by name.
++//!
++//! Only `State` is kept, which is why a game holds what it remembers there.
++//! Numbers, text, true and false and tables come back exactly, whole numbers
++//! still whole and keys still the kind of key they were. A function cannot be
++//! written down, so when a state is read back each table keeps the functions,
++//! and the metatable, of the table that is in its place at the time. A game
++//! that builds its objects in `_init` so gets its methods back around the
++//! saved numbers.
++
++use mlua::prelude::*;
++use serde_json::{Map, Value};
++
++const DEPTH: u8 = 32;
++const TABLE: &str = "#t";
++const ODD_NUMBER: &str = "#n";
++
++pub fn save(lua: &Lua) -> String {
++    let state: LuaValue = lua.globals().get("State").unwrap_or(LuaValue::Nil);
++    write(&state, 0).unwrap_or(Value::Null).to_string()
++}
++
++/// Puts a saved `State` back. False when the text is not one.
++pub fn restore(lua: &Lua, text: &str) -> bool {
++    let Ok(saved) = serde_json::from_str::<Value>(text) else {
++        return false;
++    };
++    let now: LuaValue = lua.globals().get("State").unwrap_or(LuaValue::Nil);
++    match read(lua, &saved, Some(&now)) {
++        Ok(state) => lua.globals().set("State", state).is_ok(),
++        Err(_) => false,
++    }
++}
++
++/// None for what cannot be written down.
++fn write(value: &LuaValue, depth: u8) -> Option<Value> {
++    Some(match value {
++        LuaValue::Nil => Value::Null,
++        LuaValue::Boolean(b) => Value::Bool(*b),
++        LuaValue::Integer(i) => Value::from(*i),
++        LuaValue::Number(n) => match serde_json::Number::from_f64(*n) {
++            Some(n) => Value::Number(n),
++            None => {
++                let name = if n.is_nan() {
++                    "nan"
++                } else if *n > 0.0 {
++                    "inf"
++                } else {
++                    "-inf"
++                };
++                let mut odd = Map::new();
++                odd.insert(ODD_NUMBER.into(), Value::String(name.into()));
++                Value::Object(odd)
++            }
++        },
++        LuaValue::String(s) => Value::String(s.to_string_lossy().to_string()),
++        LuaValue::Table(t) => {
++            if depth >= DEPTH {
++                return None;
++            }
++            let pairs: Vec<(LuaValue, LuaValue)> =
++                t.pairs::<LuaValue, LuaValue>().flatten().collect();
++            let n = pairs.len();
++            let list = n > 0
++                && t.raw_len() == n
++                && pairs
++                    .iter()
++                    .all(|(k, _)| matches!(k, LuaValue::Integer(i) if *i >= 1 && (*i as usize) <= n));
++            if list {
++                let mut items = vec![Value::Null; n];
++                for (k, v) in &pairs {
++                    if let LuaValue::Integer(i) = k {
++                        items[*i as usize - 1] = write(v, depth + 1).unwrap_or(Value::Null);
++                    }
++                }
++                return Some(Value::Array(items));
++            }
++            let mut kept = Vec::new();
++            for (k, v) in &pairs {
++                if let (Some(k), Some(v)) = (write(k, depth + 1), write(v, depth + 1)) {
++                    kept.push(Value::Array(vec![k, v]));
++                }
++            }
++            let mut table = Map::new();
++            table.insert(TABLE.into(), Value::Array(kept));
++            Value::Object(table)
++        }
++        _ => return None,
++    })
++}
++
++fn read(lua: &Lua, saved: &Value, now: Option<&LuaValue>) -> LuaResult<LuaValue> {
++    let now = match now {
++        Some(LuaValue::Table(t)) => Some(t),
++        _ => None,
++    };
++    let under = |key: &LuaValue| -> Option<LuaValue> { now.and_then(|t| t.raw_get(key.clone()).ok()) };
++    Ok(match saved {
++        Value::Null => LuaValue::Nil,
++        Value::Bool(b) => LuaValue::Boolean(*b),
++        Value::Number(n) => match n.as_i64() {
++            Some(i) => LuaValue::Integer(i),
++            None => LuaValue::Number(n.as_f64().unwrap_or(0.0)),
++        },
++        Value::String(s) => LuaValue::String(lua.create_string(s)?),
++        Value::Array(items) => {
++            let t = lua.create_table()?;
++            for (i, item) in items.iter().enumerate() {
++                let key = LuaValue::Integer(i as i64 + 1);
++                t.raw_set(key.clone(), read(lua, item, under(&key).as_ref())?)?;
++            }
++            carry(now, &t)?;
++            LuaValue::Table(t)
++        }
++        Value::Object(map) => {
++            if let Some(Value::String(name)) = map.get(ODD_NUMBER) {
++                return Ok(LuaValue::Number(match name.as_str() {
++                    "inf" => f64::INFINITY,
++                    "-inf" => f64::NEG_INFINITY,
++                    _ => f64::NAN,
++                }));
++            }
++            let t = lua.create_table()?;
++            if let Some(Value::Array(pairs)) = map.get(TABLE) {
++                for pair in pairs {
++                    let Value::Array(pair) = pair else { continue };
++                    let [k, v] = pair.as_slice() else { continue };
++                    let key = read(lua, k, None)?;
++                    if key.is_nil() {
++                        continue;
++                    }
++                    t.raw_set(key.clone(), read(lua, v, under(&key).as_ref())?)?;
++                }
++            }
++            carry(now, &t)?;
++            LuaValue::Table(t)
++        }
++    })
++}
++
++/// Gives a table read back what could not be saved with it: the functions and
++/// the metatable of the table it takes the place of.
++fn carry(now: Option<&LuaTable>, t: &LuaTable) -> LuaResult<()> {
++    let Some(now) = now else { return Ok(()) };
++    for (k, v) in now.pairs::<LuaValue, LuaValue>().flatten() {
++        let unsaved = !matches!(
++            v,
++            LuaValue::Nil
++                | LuaValue::Boolean(_)
++                | LuaValue::Integer(_)
++                | LuaValue::Number(_)
++                | LuaValue::String(_)
++                | LuaValue::Table(_)
++        );
++        if unsaved && t.raw_get::<LuaValue>(k.clone())?.is_nil() {
++            t.raw_set(k, v)?;
++        }
++    }
++    let _ = t.set_metatable(now.metatable());
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_state_comes_back_as_it_was() {
++        let lua = Lua::new();
++        lua.load(r#"State = { n = 3, speed = 1.0, name = "bob", alive = true, row = { 1, 2, 3 }, by_id = { [10] = "a", [20] = "b" }, far = math.huge }"#)
++            .exec()
++            .unwrap();
++        let saved = save(&lua);
++        lua.load("State = { n = 99 }").exec().unwrap();
++        assert!(restore(&lua, &saved));
++        let ok: bool = lua
++            .load(r#"return State.n == 3 and math.type(State.n) == "integer" and math.type(State.speed) == "float" and State.name == "bob" and State.alive and #State.row == 3 and State.row[2] == 2 and State.by_id[10] == "a" and State.by_id["10"] == nil and State.far == math.huge"#)
++            .eval()
++            .unwrap();
++        assert!(ok);
++    }
++
++    #[test]
++    fn functions_and_metatables_stay_with_the_table_in_place() {
++        let lua = Lua::new();
++        lua.load(r#"
++            local Hero = {}
++            Hero.__index = Hero
++            function Hero:double() return self.x * 2 end
++            State = { hero = setmetatable({ x = 1 }, Hero), jump = function() return "jumped" end }
++        "#)
++        .exec()
++        .unwrap();
++        lua.load("State.hero.x = 21").exec().unwrap();
++        let saved = save(&lua);
++        lua.load("State.hero.x = 0").exec().unwrap();
++        assert!(restore(&lua, &saved));
++        let ok: bool = lua
++            .load(r#"return State.hero:double() == 42 and State.jump() == "jumped""#)
++            .eval()
++            .unwrap();
++        assert!(ok);
++    }
++
++    #[test]
++    fn text_that_is_no_state_is_refused() {
++        let lua = Lua::new();
++        assert!(!restore(&lua, "not json"));
++    }
++}
+diff --git a/src/watch.rs b/src/watch.rs
+new file mode 100644
+index 0000000..2008ed1
+--- /dev/null
++++ b/src/watch.rs
+@@ -0,0 +1,300 @@
++//! Lets the page that embeds the web runtime see a running game's `State`.
++//!
++//! slot's editor plays a game beside its code and shows the `State` table as
++//! it changes. The runtime and the page share one thread and one in-memory
++//! filesystem, so a few times a second the table is written out as JSON to
++//! `/state.json`, only when it has changed, and the page reads it from there.
++//! Anything JSON has no word for (a function, a table used as a key, a value
++//! nested too deep) is written as a short note in its place, so one odd value
++//! never hides the rest.
++//!
++//! The page can change the table too: it leaves a list of changes in
++//! `/state-set.json`, each the path to a value and what to put there, and
++//! they are made the next time the table is looked at.
++
++use mlua::prelude::*;
++use serde_json::{Map, Value};
++use std::cell::{Cell, RefCell};
++
++const OUT: &str = "/state.json";
++/// The page asks for a save state by making this file; it is written to `SNAP_OUT`.
++const SNAP_ASK: &str = "/snap-take";
++const SNAP_OUT: &str = "/snap.json";
++/// A save state the page wants put back.
++const SNAP_IN: &str = "/snap-restore.json";
++/// Lua typed at the page's console, to be run in the game.
++const PROMPT: &str = "/run.lua";
++const HOLD: &str = "/debug.json";
++/// The labels of the buttons the game asked for with `usagi.button`, as a JSON list.
++const BUTTONS: &str = "/buttons.json";
++/// The label of a button pressed in the page.
++const PRESSED: &str = "/press.txt";
++const IN: &str = "/state-set.json";
++/// Frames between looks: about eight a second.
++const EVERY: u32 = 8;
++const DEPTH: u8 = 8;
++const MOST: usize = 400;
++
++thread_local! {
++    static FRAME: Cell<u32> = const { Cell::new(0) };
++    static LAST: RefCell<String> = const { RefCell::new(String::new()) };
++    static STEPPED: Cell<u64> = const { Cell::new(0) };
++    static LAST_BUTTONS: RefCell<Option<String>> = const { RefCell::new(None) };
++}
++
++/// Marks a line of output as one `print` call's values, written as a JSON
++/// list, so the page can show a table as something to open and look inside
++/// where Lua alone would print `table: 0x...`.
++pub const PRINTED: char = '\u{1}';
++
++/// Replaces `print` with one that writes its values out whole.
++pub fn install_print(lua: &Lua) -> LuaResult<()> {
++    let print = lua.create_function(|_, values: LuaMultiValue| {
++        let list: Vec<Value> = values.iter().map(|v| json(v, 0)).collect();
++        println!("{PRINTED}{}", Value::Array(list));
++        Ok(())
++    })?;
++    lua.globals().set("print", print)
++}
++
++pub fn tick(lua: &Lua) {
++    let n = FRAME.with(|f| {
++        f.set(f.get().wrapping_add(1));
++        f.get()
++    });
++    if n % EVERY != 0 {
++        return;
++    }
++    change(lua);
++    snapshots(lua);
++    prompt(lua);
++    buttons(lua);
++    let state: LuaValue = lua.globals().get("State").unwrap_or(LuaValue::Nil);
++    let text = json(&state, 0).to_string();
++    LAST.with(|last| {
++        if *last.borrow() != text {
++            let _ = std::fs::write(OUT, &text);
++            *last.borrow_mut() = text;
++        }
++    });
++}
++
++fn json(value: &LuaValue, depth: u8) -> Value {
++    match value {
++        LuaValue::Nil => Value::Null,
++        LuaValue::Boolean(b) => Value::Bool(*b),
++        LuaValue::Integer(i) => Value::from(*i),
++        LuaValue::Number(n) => serde_json::Number::from_f64(*n)
++            .map(Value::Number)
++            .unwrap_or_else(|| Value::String(n.to_string())),
++        LuaValue::String(s) => Value::String(s.to_string_lossy().to_string()),
++        LuaValue::Table(t) if depth >= DEPTH => {
++            let _ = t;
++            Value::String("<more inside>".into())
++        }
++        LuaValue::Table(t) => table(t, depth),
++        other => Value::String(format!("<{}>", other.type_name())),
++    }
++}
++
++fn table(t: &LuaTable, depth: u8) -> Value {
++    let mut pairs: Vec<(LuaValue, LuaValue)> = Vec::new();
++    let mut left_out = 0usize;
++    for pair in t.pairs::<LuaValue, LuaValue>() {
++        let Ok(pair) = pair else { continue };
++        if pairs.len() < MOST {
++            pairs.push(pair);
++        } else {
++            left_out += 1;
++        }
++    }
++    // A list is a table whose keys are exactly 1..n.
++    let n = pairs.len();
++    let list = n > 0
++        && left_out == 0
++        && t.raw_len() == n
++        && pairs
++            .iter()
++            .all(|(k, _)| matches!(k, LuaValue::Integer(i) if *i >= 1 && (*i as usize) <= n));
++    if list {
++        pairs.sort_by_key(|(k, _)| match k {
++            LuaValue::Integer(i) => *i,
++            _ => 0,
++        });
++        return Value::Array(pairs.iter().map(|(_, v)| json(v, depth + 1)).collect());
++    }
++    let mut map = Map::new();
++    for (k, v) in &pairs {
++        let key = match k {
++            LuaValue::String(s) => s.to_string_lossy().to_string(),
++            LuaValue::Integer(i) => i.to_string(),
++            LuaValue::Number(n) => n.to_string(),
++            LuaValue::Boolean(b) => b.to_string(),
++            other => format!("<{}>", other.type_name()),
++        };
++        map.insert(key, json(v, depth + 1));
++    }
++    if left_out > 0 {
++        map.insert("…".into(), Value::String(format!("<{left_out} more>")));
++    }
++    Value::Object(map)
++}
++
++/// Makes the changes the page has asked for, then forgets them. One that
++/// cannot be made, because the path no longer leads anywhere, is skipped.
++fn change(lua: &Lua) {
++    let Ok(text) = std::fs::read_to_string(IN) else {
++        return;
++    };
++    let _ = std::fs::remove_file(IN);
++    let Ok(Value::Array(changes)) = serde_json::from_str::<Value>(&text) else {
++        return;
++    };
++    for c in &changes {
++        let _ = set(lua, c);
++    }
++}
++
++fn set(lua: &Lua, change: &Value) -> Option<()> {
++    let path = change.get("path")?.as_array()?;
++    let value = to_lua(lua, change.get("value")?).ok()?;
++    let Some((last, rest)) = path.split_last() else {
++        return lua.globals().set("State", value).ok();
++    };
++    let mut at: LuaTable = lua.globals().get("State").ok()?;
++    for step in rest {
++        let k = key(lua, &at, step)?;
++        at = at.raw_get::<LuaTable>(k).ok()?;
++    }
++    let k = key(lua, &at, last)?;
++    at.raw_set(k, value).ok()
++}
++
++/// The key a step of a path stands for. A number is a place in a list. A
++/// name is a string key, unless the table has no such key and the name is a
++/// whole number: the table's number keys are written out as names.
++fn key(lua: &Lua, t: &LuaTable, step: &Value) -> Option<LuaValue> {
++    match step {
++        Value::Number(n) => n
++            .as_i64()
++            .map(LuaValue::Integer)
++            .or_else(|| n.as_f64().map(LuaValue::Number)),
++        Value::String(s) => {
++            let k = LuaValue::String(lua.create_string(s).ok()?);
++            let there: LuaValue = t.raw_get(k.clone()).ok()?;
++            if there.is_nil()
++                && let Ok(i) = s.parse::<i64>()
++            {
++                return Some(LuaValue::Integer(i));
++            }
++            Some(k)
++        }
++        _ => None,
++    }
++}
++
++fn to_lua(lua: &Lua, value: &Value) -> LuaResult<LuaValue> {
++    Ok(match value {
++        Value::Null => LuaValue::Nil,
++        Value::Bool(b) => LuaValue::Boolean(*b),
++        Value::Number(n) => match n.as_i64() {
++            Some(i) => LuaValue::Integer(i),
++            None => LuaValue::Number(n.as_f64().unwrap_or(0.0)),
++        },
++        Value::String(s) => LuaValue::String(lua.create_string(s)?),
++        Value::Array(items) => {
++            let t = lua.create_table()?;
++            for (i, item) in items.iter().enumerate() {
++                t.raw_set(i as i64 + 1, to_lua(lua, item)?)?;
++            }
++            LuaValue::Table(t)
++        }
++        Value::Object(map) => {
++            let t = lua.create_table()?;
++            for (k, item) in map {
++                t.raw_set(k.as_str(), to_lua(lua, item)?)?;
++            }
++            LuaValue::Table(t)
++        }
++    })
++}
++
++/// Whether the page is holding the game still this frame. The page leaves
++/// `{"paused": true, "steps": n}` in a file, where `n` counts every press of
++/// its step button since the game began: each one not yet answered lets a
++/// single frame through.
++pub fn held() -> bool {
++    let Ok(text) = std::fs::read_to_string(HOLD) else {
++        return false;
++    };
++    let Ok(v) = serde_json::from_str::<Value>(&text) else {
++        return false;
++    };
++    let steps = v.get("steps").and_then(Value::as_u64).unwrap_or(0);
++    if !v.get("paused").and_then(Value::as_bool).unwrap_or(false) {
++        STEPPED.with(|s| s.set(steps));
++        return false;
++    }
++    STEPPED.with(|s| {
++        if steps > s.get() {
++            s.set(s.get() + 1);
++            false
++        } else {
++            true
++        }
++    })
++}
++
++fn snapshots(lua: &Lua) {
++    if std::fs::remove_file(SNAP_ASK).is_ok() {
++        let _ = std::fs::write(SNAP_OUT, crate::snapshot::save(lua));
++    }
++    if let Ok(text) = std::fs::read_to_string(SNAP_IN) {
++        let _ = std::fs::remove_file(SNAP_IN);
++        if !crate::snapshot::restore(lua, &text) {
++            crate::msg::err!("that save state could not be read");
++        }
++    }
++}
++
++/// Runs what was typed at the page's console. It is tried as something to
++/// work out and show first, so `State.hero.x` prints the number, and as a
++/// plain line of code when it is not one.
++/// Calls the function of a button pressed in the page, then tells the page
++/// which buttons the game has, when that has changed.
++fn buttons(lua: &Lua) {
++    if let Ok(label) = std::fs::read_to_string(PRESSED) {
++        let _ = std::fs::remove_file(PRESSED);
++        if let Err(e) = crate::buttons::press(lua, &label) {
++            crate::msg::err!("button \"{label}\": {e}");
++        }
++    }
++    let text = Value::from(crate::buttons::labels(lua)).to_string();
++    LAST_BUTTONS.with(|last| {
++        if last.borrow().as_deref() != Some(text.as_str()) {
++            let _ = std::fs::write(BUTTONS, &text);
++            *last.borrow_mut() = Some(text);
++        }
++    });
++}
++
++fn prompt(lua: &Lua) {
++    let Ok(code) = std::fs::read_to_string(PROMPT) else {
++        return;
++    };
++    let _ = std::fs::remove_file(PROMPT);
++    let code = String::from_utf8_lossy(&crate::preprocess::preprocess(code.as_bytes())).to_string();
++    let asked = lua
++        .load(format!("return {code}"))
++        .set_name("=console")
++        .eval::<LuaMultiValue>()
++        .or_else(|_| lua.load(&code).set_name("=console").eval::<LuaMultiValue>());
++    match asked {
++        Ok(values) if values.is_empty() => {}
++        Ok(values) => {
++            let list: Vec<Value> = values.iter().map(|v| json(v, 0)).collect();
++            println!("{PRINTED}{}", Value::Array(list));
++        }
++        Err(e) => crate::msg::err!("console: {e}"),
 +    }
 +}
