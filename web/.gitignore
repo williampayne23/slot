@@ -30,3 +30,9 @@ dist-ssr
 # Usagi browser runtime, built by cores/usagi/web.sh
 public/usagi/usagi.js
 public/usagi/usagi.wasm
+public/usagi/shell.html
+
+# The standalone build, and the ready-made runtimes its Export attaches games to,
+# fetched by cores/usagi/runtimes.sh
+dist-static
+public/runtimes

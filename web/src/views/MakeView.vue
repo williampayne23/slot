@@ -14,10 +14,14 @@ import Dropdown, { type DropdownItem } from '@/components/ui/Dropdown.vue'
 import DiskColour from '@/components/make/DiskColour.vue'
 import { SHELL_FILE, SHELL_FOLDER, autoColour, chosenColour, colourable, withColour } from '@/lib/disk'
 import FileTree from '@/components/make/FileTree.vue'
+import MakeGuide from '@/components/make/MakeGuide.vue'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
 import { confirm } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import { bundled, nameSaves } from '@/lib/usagiBundle'
+import { BASE, STANDALONE } from '@/lib/standalone'
+import { RUNTIMES, TARGETS, WEB_PARTS, exported, gamesIn, type Target } from '@/lib/exportGame'
+import { unzip, zip } from '@/lib/zip'
 import StateTree, { STATE_ACTIONS, type StatePath } from '@/components/make/StateTree.vue'
 import { laidOut, partAt, savable } from '@/lib/stateFile'
 import Button from '@/components/ui/Button.vue'
@@ -37,7 +41,7 @@ import { dataMeant, exists, regionOf, type AssetRef, type Assets } from '@/lib/a
 import {
   Braces, File, FileCode, FileText, Image, Palette, Type,
   ArrowLeft, BookOpen, ChevronDown, Copy, Eraser, FolderInput, FolderPlus, TextCursorInput, ImagePlus, Camera, MonitorPlay, Pause, StepForward, Pencil,
-  Play, Plus, Redo2, RotateCcw, Square, Undo2, Trash2, Upload, X,
+  CircleHelp, Download, Play, Plus, Redo2, RotateCcw, Square, Undo2, Trash2, Upload, X,
 } from 'lucide-vue-next'
 
 const props = defineProps<{ game?: string }>()
@@ -195,7 +199,7 @@ async function shellText() {
 async function loadDisk() {
   const game = props.game
   diskChosen.value = null
-  if (!game) return
+  if (!game || STANDALONE) return
   const chosen = chosenColour(await shellText(), game)
   if (props.game === game) diskChosen.value = chosen
 }
@@ -311,7 +315,7 @@ async function run() {
   if (next) status.value = next
 }
 
-const PLAYER = '/usagi/play.html'
+const PLAYER = `${BASE}usagi/play.html`
 const canPlayHere = ref(false)
 const playRound = ref(0)
 const playFrame = ref<HTMLIFrameElement>()
@@ -320,7 +324,7 @@ let packed: Map<string, Uint8Array> | null = null
 let running = false
 /** The running game's State table, as the player last reported it. */
 const playState = ref<unknown>(undefined)
-/** The labels of the buttons the running game asked for with `usagi.button`. */
+/** The labels of the buttons the running game asked for with `editor.button`. */
 const playButtons = ref<string[]>([])
 /** Which of the two things under the game is showing. */
 const playTab = ref<'state' | 'console'>('state')
@@ -1161,6 +1165,114 @@ async function removeGame(name: string) {
   }
 }
 
+/** Whether the server has a file. One that answers every address with the page itself does not count. */
+async function served(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { method: 'HEAD' })
+    return res.ok && !(res.headers.get('content-type') ?? '').includes('html')
+  } catch {
+    return false
+  }
+}
+
+const partUrl = (path: string) => `${BASE}${(WEB_PARTS as readonly string[]).includes(path) ? 'usagi' : 'runtimes'}/${path}`
+
+/** What a game can be exported as here: a build is only offered when its ready-made part is on the server. */
+const targets = ref<Target[]>(['folder', 'bundle'])
+
+async function findTargets() {
+  const has = await Promise.all(TARGETS.map(async target => {
+    if (target === 'folder' || target === 'bundle') return true
+    // The web build's page is itself html, so it cannot be told from a server's catch-all answer; the two beside it can.
+    const needs = target === 'web' ? WEB_PARTS.filter(part => !part.endsWith('.html')) : [RUNTIMES[target]!]
+    return (await Promise.all(needs.map(path => served(partUrl(path))))).every(Boolean)
+  }))
+  targets.value = TARGETS.filter((_, i) => has[i])
+}
+
+async function fetchPart(path: string): Promise<Uint8Array> {
+  const res = await fetch(partUrl(path))
+  if (!res.ok) throw new Error(`${path} ${res.status}`)
+  return new Uint8Array(await res.arrayBuffer())
+}
+
+function download(name: string, bytes: Uint8Array) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart]))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+/** Every file of a game, by its path inside the game's folder. */
+async function sourceOf(game: string): Promise<Map<string, Uint8Array>> {
+  const all = new Map<string, Uint8Array>()
+  for (const e of await walk(game)) {
+    if (!e.dir) all.set(e.path.join('/'), await readBytes('fs', ...GAMES, game, ...e.path))
+  }
+  return all
+}
+
+async function exportAs(target: Target) {
+  const game = props.game
+  if (!game || !(await save())) return
+  const made = await attempt(async () => exported(target, game, await sourceOf(game), fetchPart))
+  if (!made) return
+  download(made.name, made.bytes)
+  if (target === 'macos') toast(t('make.export.macNote'))
+}
+
+const exportItems = computed<DropdownItem[]>(() => targets.value.map((target, i) => ({
+  label: t(`make.export.${target}`),
+  divided: i > 0 && (target === 'bundle' || targets.value[i - 1] === 'folder'),
+  onSelect: () => { exportAs(target) },
+})))
+
+/** Every game in one zip, each in its folder: a copy to keep, which Import reads back. */
+async function backUp() {
+  const made = await attempt(async () => {
+    const entries = []
+    for (const game of games.value) {
+      for (const [path, bytes] of await sourceOf(game)) entries.push({ path: `${game}/${path}`, bytes })
+    }
+    return zip(entries)
+  })
+  if (made) download(`${t('make.backupName')}.zip`, made)
+}
+
+const importer = ref<HTMLInputElement>()
+const guide = ref(false)
+
+/** Brings in the games in a zip made by Export or Back up. A game is never replaced: one whose name is taken gets a number. */
+async function importZip(list: FileList | null) {
+  const file = list?.[0]
+  if (importer.value) importer.value.value = ''
+  if (!file) return
+  const added = await attempt(async () => {
+    const found = gamesIn(await unzip(new Uint8Array(await file.arrayBuffer())), file.name)
+    if (!found.size) throw new Error(t('make.importNone'))
+    const names: string[] = []
+    for (const [wanted, parts] of found) {
+      let name = wanted
+      for (let n = 2; nameProblem(name, [...games.value, ...names]) === 'taken'; n++) name = `${wanted} ${n}`
+      if (nameProblem(name, [])) throw new Error(t('make.importName', { name: wanted }))
+      await createFolder('fs', ...GAMES, name)
+      for (const [path, bytes] of parts) {
+        const at = path.split('/')
+        await writeToCard('fs', [...GAMES, name, ...at.slice(0, -1)], at[at.length - 1]!, new Blob([bytes as BlobPart]))
+      }
+      names.push(name)
+    }
+    return names
+  })
+  if (!added) return
+  await loadGames()
+  toast(t('make.imported', { count: added.length, names: added.join(', ') }))
+}
+
 function warn(e: BeforeUnloadEvent) {
   if (dirty.value) e.preventDefault()
 }
@@ -1170,10 +1282,9 @@ let poll: ReturnType<typeof setInterval> | undefined
 onMounted(async () => {
   window.addEventListener('beforeunload', warn)
   window.addEventListener('message', fromPlayer)
-  fetch('/usagi/usagi.wasm', { method: 'HEAD' })
-    .then(res => { canPlayHere.value = res.ok && !(res.headers.get('content-type') ?? '').includes('html') })
-    .catch(() => {})
-  poll = setInterval(async () => {
+  served(`${BASE}usagi/usagi.wasm`).then(ok => { canPlayHere.value = ok })
+  if (STANDALONE) findTargets()
+  else poll = setInterval(async () => {
     if (document.visibilityState !== 'visible') return
     try {
       status.value = await playing()
@@ -1207,8 +1318,18 @@ onBeforeRouteLeave(mayLeave)
       <a :href="USAGI_DOCS" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <BookOpen class="h-4 w-4" />{{ $t('make.docs') }}
       </a>
-      <Button class="ml-auto" @click="naming = ''"><Plus class="h-4 w-4" />{{ $t('make.newGame') }}</Button>
+      <button type="button" class="inline-flex cursor-pointer items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" @click="guide = true"><CircleHelp class="h-4 w-4" />{{ $t('make.guideButton') }}</button>
+      <MakeGuide v-if="guide" @close="guide = false" />
+      <div class="ml-auto flex flex-wrap items-center gap-2">
+        <template v-if="STANDALONE">
+          <Button variant="outline" :disabled="busy" :title="$t('make.importHint')" @click="importer?.click()"><Upload class="h-4 w-4" />{{ $t('make.import') }}</Button>
+          <Button v-if="games.length" variant="outline" :disabled="busy" :title="$t('make.backupHint')" @click="backUp"><Download class="h-4 w-4" />{{ $t('make.backup') }}</Button>
+          <input ref="importer" type="file" accept=".zip,application/zip" class="hidden" @change="importZip(($event.target as HTMLInputElement).files)" />
+        </template>
+        <Button @click="naming = ''"><Plus class="h-4 w-4" />{{ $t('make.newGame') }}</Button>
+      </div>
     </div>
+    <p v-if="STANDALONE" class="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">{{ $t('make.keptHere') }}</p>
     <p v-if="!games.length" class="text-muted-foreground">{{ $t('make.noGames') }}</p>
     <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <li v-for="name in games" :key="name" class="group relative">
@@ -1243,7 +1364,7 @@ onBeforeRouteLeave(mayLeave)
     </Modal>
   </main>
 
-  <main v-else class="grid grid-cols-1 md:grid-cols-[260px_minmax(0,1fr)] md:h-[calc(100vh-61px)]">
+  <main v-else class="grid grid-cols-1 md:grid-cols-[260px_minmax(0,1fr)] " :class="STANDALONE ? 'md:h-screen' : 'md:h-[calc(100vh-61px)]'">
     <aside
       class="flex flex-col gap-3 border-b md:border-b-0 md:border-r border-border p-3 md:min-h-0"
       :class="dragOver ? 'outline-2 outline-dashed outline-primary -outline-offset-4' : ''"
@@ -1263,7 +1384,7 @@ onBeforeRouteLeave(mayLeave)
           <ChevronDown class="h-4 w-4 shrink-0" />
         </Dropdown>
         <span v-else class="min-w-0 flex-1 truncate px-2 text-sm font-semibold">{{ game }}</span>
-        <DiskColour v-if="colourable(game)" :colour="diskChosen ?? autoColour(game)" :chosen="diskChosen !== null" :busy="busy" @choose="chooseDisk" />
+        <DiskColour v-if="!STANDALONE && colourable(game)" :colour="diskChosen ?? autoColour(game)" :chosen="diskChosen !== null" :busy="busy" @choose="chooseDisk" />
       </div>
 
       <FileTree
@@ -1299,19 +1420,24 @@ onBeforeRouteLeave(mayLeave)
             :title="$t('make.docsHint')"
             class="mr-1 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
           ><BookOpen class="h-4 w-4" />{{ $t('make.docs') }}</a>
+          <button type="button" class="mr-1 inline-flex cursor-pointer items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" @click="guide = true"><CircleHelp class="h-4 w-4" />{{ $t('make.guideButton') }}</button>
+          <MakeGuide v-if="guide" @close="guide = false" />
           <template v-if="openKind === 'code'">
             <Button variant="outline" class="!px-2.5" :title="$t('make.undo')" :aria-label="$t('make.undo')" @click="editor?.undo()"><Undo2 class="h-4 w-4" /></Button>
             <Button variant="outline" class="!px-2.5" :title="$t('make.redo')" :aria-label="$t('make.redo')" @click="editor?.redo()"><Redo2 class="h-4 w-4" /></Button>
           </template>
           <Button v-if="live" variant="outline" :disabled="busy" @click="stop"><Square class="h-4 w-4" />{{ $t('make.stop') }}</Button>
-          <Button v-if="canPlayHere" variant="outline" :disabled="busy" :title="$t('make.runHint')" @click="run"><Play class="h-4 w-4" />{{ $t('make.runOnHandheld') }}</Button>
+          <Dropdown v-if="STANDALONE" :items="exportItems" menu align="right">
+            <Download class="h-4 w-4" />{{ $t('make.export.button') }}<ChevronDown class="h-4 w-4" />
+          </Dropdown>
+          <Button v-if="canPlayHere && !STANDALONE" variant="outline" :disabled="busy" :title="$t('make.runHint')" @click="run"><Play class="h-4 w-4" />{{ $t('make.runOnHandheld') }}</Button>
           <Button v-if="canPlayHere" :disabled="busy" :title="$t('make.playHereHint')" @click="playHere"><MonitorPlay class="h-4 w-4" />{{ $t('make.playHere') }}</Button>
-          <Button v-else :disabled="busy" :title="$t('make.runHint')" @click="run"><Play class="h-4 w-4" />{{ $t('make.run') }}</Button>
+          <Button v-else-if="!STANDALONE" :disabled="busy" :title="$t('make.runHint')" @click="run"><Play class="h-4 w-4" />{{ $t('make.run') }}</Button>
         </div>
       </div>
       <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-        <CodeEditor v-if="openKind === 'code'" ref="editor" v-model="text" :file="`${game}/${open!.join('/')}`" :key="leaf(open!).split('.').pop()" :plain="!leaf(open!).endsWith('.lua')" :json="leaf(open!).endsWith('.json')" :assets="assets" :run-error="runError" class="flex-1" @jump="jump" @save="save" @run="canPlayHere ? playHere() : run()" />
+        <CodeEditor v-if="openKind === 'code'" ref="editor" v-model="text" :file="`${game}/${open!.join('/')}`" :key="leaf(open!).split('.').pop()" :plain="!leaf(open!).endsWith('.lua')" :json="leaf(open!).endsWith('.json')" :assets="assets" :run-error="runError" class="flex-1" @jump="jump" @save="save" @run="canPlayHere ? playHere() : STANDALONE || run()" />
         <div v-else-if="openKind === 'picture'" class="flex-1 overflow-auto p-6 space-y-4">
           <template v-if="same(open, [SPRITES])">
             <template v-if="drawing">

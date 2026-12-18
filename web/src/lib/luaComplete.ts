@@ -1,4 +1,5 @@
 import usagi from './usagiApi.json'
+import { STANDALONE } from './standalone'
 
 export interface Entry {
   name: string
@@ -109,7 +110,18 @@ export const SNIPPETS: Snippet[] = [
   { name: 'while', body: 'while ${condition} do\n\t${}\nend', info: 'Repeat while a condition holds' },
 ]
 
-export const API: Entry[] = [...(usagi as Entry[]), ...LUA]
+/** The key a browser reads for each of the six lettered keys a game can ask about. */
+const HERE: Record<string, string> = { A: 'H', B: 'J', X: 'K', Y: 'L', L: 'U', R: 'P' }
+
+/** What an entry says in the build that stands alone, where there is no handheld to speak of. */
+function alone(e: Entry): Entry {
+  const key = /^input\.KEY_([A-Z])$/.exec(e.name)
+  if (key) return { ...e, info: `Read from the ${HERE[key[1]!]} key in a browser, and from the ${key[1]} key in a build for a computer.` }
+  if (!e.info?.includes('handheld')) return e
+  return { ...e, info: e.info.replace(' Nothing shows on the handheld, so', ' Nothing shows in a game you export, so') }
+}
+
+export const API: Entry[] = [...(usagi as Entry[]).map(e => STANDALONE ? alone(e) : e), ...LUA]
 
 /** What a function is called with, as shown beside its name. */
 export function signature(e: Entry): string {

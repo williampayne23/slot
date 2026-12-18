@@ -8,7 +8,13 @@ import game from './en/game'
 import browse from './en/browse'
 import dialogs from './en/dialogs'
 import fileSlot from './en/fileSlot'
-import make from './en/make'
+import handheldMake from './en/make'
+import makeAlone from './en/makeAlone'
+import { STANDALONE } from '@/lib/standalone'
+
+const make = STANDALONE
+  ? { ...handheldMake, ...makeAlone, button: { ...handheldMake.button, ...makeAlone.button } }
+  : handheldMake
 
 const en = { common, dashboard, tools, login, platform, game, browse, dialogs, fileSlot, make }
 

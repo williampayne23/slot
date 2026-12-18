@@ -1,4 +1,5 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHashHistory, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { STANDALONE } from '@/lib/standalone'
 import { isAuthenticated, restoreCredentials, setUnauthorizedHandler, setConnectionErrorHandler } from '@/api/client'
 import LoginView from '@/views/LoginView.vue'
 import DashboardView from '@/views/DashboardView.vue'
@@ -6,12 +7,21 @@ import PlatformView from '@/views/PlatformView.vue'
 import BrowseView from '@/views/BrowseView.vue'
 import FileManagerView from '@/views/FileManagerView.vue'
 
+const make: RouteRecordRaw = { path: '/make/:game?', name: 'make', component: () => import('@/views/MakeView.vue'), props: true }
+
+/** The build that stands alone is the Make page and nothing else. */
+const alone: RouteRecordRaw[] = [
+  make,
+  { path: '/:pathMatch(.*)*', name: 'not-found', redirect: { name: 'make' } },
+]
+
 const router = createRouter({
-  history: createWebHistory(),
+  // A plain file server has no rule sending every address to the page, so the place is kept after the #.
+  history: STANDALONE ? createWebHashHistory() : createWebHistory(),
   scrollBehavior(_to, _from, savedPosition) {
     return savedPosition ?? { top: 0 }
   },
-  routes: [
+  routes: STANDALONE ? alone : [
     { path: '/', name: 'login', component: LoginView },
     { path: '/dashboard/:tab?', name: 'dashboard', component: DashboardView, props: true },
     { path: '/tools/files', name: 'tools-files', component: FileManagerView },
@@ -48,7 +58,7 @@ const router = createRouter({
       component: () => import('@/views/GameDetailView.vue'),
       props: true,
     },
-    { path: '/make/:game?', name: 'make', component: () => import('@/views/MakeView.vue'), props: true },
+    make,
     { path: '/browse/:resource/:tag', name: 'browse', component: BrowseView, props: true },
     { path: '/browse/:resource', name: 'browse-flat', component: BrowseView, props: true },
     { path: '/view', name: 'file-view', component: () => import('@/views/FileViewer.vue'), props: route => ({ ...route.query }) },
@@ -57,6 +67,7 @@ const router = createRouter({
 })
 
 router.beforeEach((to) => {
+  if (STANDALONE) return
   if (to.name !== 'login' && !isAuthenticated()) {
     if (!restoreCredentials()) {
       return { name: 'login', query: { redirect: to.fullPath } }

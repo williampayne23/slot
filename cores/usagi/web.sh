@@ -23,4 +23,6 @@ EMCC_CFLAGS="-fwasm-exceptions -sSUPPORT_LONGJMP=wasm -s USE_LIBPNG=1 -s USE_OGG
 out=target/wasm32-unknown-emscripten/release
 mkdir -p "$root/web/public/usagi"
 cp "$out/usagi.js" "$out/usagi.wasm" "$root/web/public/usagi/"
+# The page a game exported for the web plays in, which the standalone build's Export uses.
+cp web/shell.html "$root/web/public/usagi/shell.html"
 echo "built web/public/usagi/usagi.js and usagi.wasm"

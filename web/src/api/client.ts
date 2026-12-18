@@ -1,4 +1,6 @@
 import { ref } from 'vue'
+import { STANDALONE } from '@/lib/standalone'
+import { files, keyOf, typeOf } from './local'
 
 export interface FileEntry {
   name: string
@@ -77,6 +79,7 @@ async function request(path: string, init?: RequestInit, quiet = false): Promise
 let checkingSession = false
 
 export async function checkSession(): Promise<void> {
+  if (STANDALONE) return
   if (!authenticated.value || checkingSession) return
   checkingSession = true
   try {
@@ -154,7 +157,20 @@ export class StaleListError extends Error {
   }
 }
 
+/** The file a path made by `buildPath` names, for the build that keeps its files in the browser. */
+function localKey(path: string): string {
+  return keyOf(path.split('/').slice(3).map(decodeURIComponent))
+}
+
 export async function imageBlob(path: string, signal: AbortSignal): Promise<string | null> {
+  if (STANDALONE) {
+    try {
+      const key = localKey(path)
+      return URL.createObjectURL(new Blob([await files().read(key) as BlobPart], { type: typeOf(key) }))
+    } catch {
+      return null
+    }
+  }
   const res = await request(path, { signal }, true)
   if (!res.ok) return null
   return URL.createObjectURL(await res.blob())
@@ -312,17 +328,23 @@ export async function deleteGameState(tag: string, id: number, core: string, sta
 }
 
 export async function listFiles(resource: string, ...subpath: (string | undefined)[]): Promise<ListResponse> {
+  if (STANDALONE) return { path: keyOf(subpath), entries: await files().list(keyOf(subpath)) }
   const res = await request(buildPath(resource, ...subpath))
   if (!res.ok) throw new Error(`listFiles ${res.status}`)
   return res.json()
 }
 
 export async function createFolder(resource: string, ...subpath: (string | undefined)[]): Promise<{ ok: boolean }> {
+  if (STANDALONE) {
+    await files().makeFolder(keyOf(subpath))
+    return { ok: true }
+  }
   const res = await request(buildPath(resource, ...subpath), { method: 'PUT' })
   return res.json()
 }
 
 export async function moveFile(resource: string, fromSegments: string[], to: string): Promise<{ ok: boolean }> {
+  if (STANDALONE) return files().move(keyOf(fromSegments), keyOf([to]))
   const res = await request(buildPath(resource, ...fromSegments), {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -350,6 +372,10 @@ export async function downloadFile(path: string, filename: string): Promise<void
 }
 
 export async function deleteFile(resource: string, ...subpath: (string | undefined)[]): Promise<{ ok: boolean }> {
+  if (STANDALONE) {
+    await files().remove(keyOf(subpath))
+    return { ok: true }
+  }
   const res = await request(buildPath(resource, ...subpath), { method: 'DELETE' })
   return res.json()
 }
@@ -409,6 +435,7 @@ export function uploadFiles<T = { ok: boolean; files: string[] }>(
 }
 
 export async function readText(resource: string, ...segments: string[]): Promise<string> {
+  if (STANDALONE) return new TextDecoder().decode(await files().read(keyOf(segments)))
   const res = await request(buildPath(resource, ...segments))
   if (!res.ok) throw new Error(`readText ${res.status}`)
   return res.text()
@@ -416,6 +443,10 @@ export async function readText(resource: string, ...segments: string[]): Promise
 
 /** Writes one file, replacing whatever has that name. */
 export async function writeFile(resource: string, folder: string[], name: string, body: Blob | string): Promise<void> {
+  if (STANDALONE) {
+    const bytes = typeof body === 'string' ? new TextEncoder().encode(body) : new Uint8Array(await body.arrayBuffer())
+    return files().write(keyOf([...folder, name]), bytes)
+  }
   const form = new FormData()
   form.append('file', new File([body], name), name)
   const res = await request(buildPath(resource, ...folder), { method: 'POST', body: form })
@@ -455,6 +486,7 @@ export async function stopGame(): Promise<Playing> {
 }
 
 export async function readBytes(resource: string, ...segments: string[]): Promise<Uint8Array> {
+  if (STANDALONE) return files().read(keyOf(segments))
   const res = await request(buildPath(resource, ...segments))
   if (!res.ok) throw new Error(`readBytes ${res.status}`)
   return new Uint8Array(await res.arrayBuffer())

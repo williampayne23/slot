@@ -2,12 +2,14 @@
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { checkSession } from '@/api/client'
+import { STANDALONE } from '@/lib/standalone'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import ConfirmHost from '@/components/ui/ConfirmHost.vue'
 import ToastHost from '@/components/ui/ToastHost.vue'
 
 const route = useRoute()
-const chrome = computed(() => route.name !== undefined && route.name !== 'login')
+// The header is the way round a handheld's pages, which the build that stands alone has none of.
+const chrome = computed(() => !STANDALONE && route.name !== undefined && route.name !== 'login')
 
 function returned() {
   if (document.visibilityState === 'visible') checkSession()

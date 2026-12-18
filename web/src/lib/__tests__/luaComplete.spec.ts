@@ -27,8 +27,9 @@ describe('what the editor offers', () => {
     expect(named('input.')).toEqual(expect.arrayContaining(['input.held', 'input.pressed', 'input.LEFT', 'input.BTN1']))
     expect(named('util.ease.')).toContain('util.ease.sine_in')
   })
-  it('leaves out the keyboard and mouse the handheld does not have', () => {
-    expect(named('input.').some(n => /KEY_|MOUSE/.test(n))).toBe(false)
+  it('leaves out the mouse and the keys the handheld has no button for', () => {
+    const keys = named('input.').filter(n => /KEY_|MOUSE/.test(n))
+    expect(keys.sort()).toEqual(['A', 'B', 'L', 'R', 'X', 'Y'].map(k => `input.KEY_${k}`))
   })
   it('stays quiet in strings, in comments, after a number and for a table it does not know', () => {
     expect(offer('gfx.text("sco')).toBeNull()

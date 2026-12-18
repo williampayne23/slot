@@ -1,3 +1,5 @@
+import { STANDALONE } from './standalone'
+
 export const GAMES = ['card', 'Games', 'USAGI']
 export const MAIN = 'main.lua'
 export const SPRITES = 'sprites.png'
@@ -22,7 +24,7 @@ export function template(name: string): string {
 -- game_width = 240
 -- game_height = 160
 
--- Your game starts here. Press Run to play it on the handheld.
+-- Your game starts here. ${STANDALONE ? 'Press Play to try it.' : 'Press Run to play it on the handheld.'}
 -- _init runs once, _update runs every frame, _draw paints the screen.
 
 function _init()
@@ -152,6 +154,8 @@ export function folderUploads(paths: string[]): FolderStep[] | null {
 }
 
 export const USAGI_DOCS = 'https://book.usagiengine.com'
+export const USAGI_INSTALL = 'https://github.com/brettchalupa/usagi#install'
+export const USAGI_EXPORT = 'https://github.com/brettchalupa/usagi#export'
 
 /**
  * The parts a game's files are shown in. Usagi keeps code and pictures at the top of the game's

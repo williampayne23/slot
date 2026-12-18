@@ -338,6 +338,21 @@ tasks:
       - bun install --frozen-lockfile
       - bun run build
 
+  web:static:
+    desc: >-
+      Build the Make page on its own into web/dist-static, to put on any web server: games are
+      kept in the browser and can be exported. Wants the browser runtime (cores/usagi/web.sh)
+      and, for desktop exports, the runtimes (cores/usagi/runtimes.sh)
+    dir: web
+    env:
+      VITE_STANDALONE: '1'
+    cmds:
+      - bun install --frozen-lockfile
+      - bun run build
+      # Never part of the handheld's page, which has no Export.
+      - cmd: test -f dist-static/usagi/usagi.wasm || echo "note - no browser runtime, so Play and the web export are left out. Run cores/usagi/web.sh"
+      - cmd: test -d dist-static/runtimes || echo "note - no desktop runtimes, so those exports are left out. Run cores/usagi/runtimes.sh"
+
   web:dev:
     desc: >-
       Work on the Server web page with hot reload and no slot running: its server alone over
