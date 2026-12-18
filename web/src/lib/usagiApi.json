@@ -565,22 +565,40 @@
   "info": ""
  },
  {
-  "name": "input.BTN4",
+  "name": "input.KEY_A",
   "kind": "constant",
   "type": "integer",
-  "info": ""
+  "info": "The A button on the handheld, and H on a keyboard here. A is also input.BTN1."
  },
  {
-  "name": "input.L",
+  "name": "input.KEY_B",
   "kind": "constant",
   "type": "integer",
-  "info": ""
+  "info": "The B button on the handheld, and J on a keyboard here. B is also input.BTN2."
  },
  {
-  "name": "input.R",
+  "name": "input.KEY_L",
   "kind": "constant",
   "type": "integer",
-  "info": ""
+  "info": "The left shoulder button on the handheld, and U on a keyboard here."
+ },
+ {
+  "name": "input.KEY_R",
+  "kind": "constant",
+  "type": "integer",
+  "info": "The right shoulder button on the handheld, and P on a keyboard here."
+ },
+ {
+  "name": "input.KEY_X",
+  "kind": "constant",
+  "type": "integer",
+  "info": "The X button on the handheld, and K on a keyboard here. X is also input.BTN3."
+ },
+ {
+  "name": "input.KEY_Y",
+  "kind": "constant",
+  "type": "integer",
+  "info": "The Y button on the handheld, and L on a keyboard here."
  },
  {
   "name": "input.pressed",
@@ -624,6 +642,33 @@
   "params": [],
   "optional": [],
   "info": "The input source that most recently fired any bound action. Returns `input.SOURCE_KEYBOARD` (\"keyboard\") or `input.SOURCE_GAMEPAD` (\"gamepad\"). Switches only when a *bound* input fires, so menu keys and idle activity don't flip it."
+ },
+ {
+  "name": "input.key_held",
+  "kind": "function",
+  "params": [
+   "key"
+  ],
+  "optional": [],
+  "info": "Returns true while the given keyboard key is held. Direct keyboard reads bypass the keymap override and gamepad bindings — prefer `input.held(action)` for game actions players should be able to remap or play with a controller. Use this for dev hotkeys (toggling debug overlays, F-key shortcuts) and for keyboard-and-mouse-only games."
+ },
+ {
+  "name": "input.key_pressed",
+  "kind": "function",
+  "params": [
+   "key"
+  ],
+  "optional": [],
+  "info": "Returns true the frame the given keyboard key first went down. See `input.key_held` for the bypass-the-keymap caveat."
+ },
+ {
+  "name": "input.key_released",
+  "kind": "function",
+  "params": [
+   "key"
+  ],
+  "optional": [],
+  "info": "Returns true the frame the given keyboard key first went up (transitioned from held to released). See `input.key_held` for the bypass-the-keymap caveat."
  },
  {
   "name": "input.set_mouse_visible",
@@ -746,16 +791,6 @@
   ],
   "optional": [],
   "info": "Register a custom row on the pause menu's Top view, between Continue and Settings. Up to 3 items can be registered; calls past the cap raise a Lua error. Items auto-clear before each `_init` re-run so registrations in `_init` start fresh every reset. The callback fires when the player picks the row. The menu closes after the callback returns; return Lua `true` to keep it open (useful for toggles like \"Mute\")."
- },
- {
-  "name": "usagi.button",
-  "kind": "function",
-  "params": [
-   "label",
-   "callback"
-  ],
-  "optional": [],
-  "info": "Adds a button beside the game while it plays in the editor. Pressing it calls `callback`. Use it for tools while you make the game: `usagi.button(\"Heal\", function() State.health.val = 6 end)`. Nothing shows on the handheld, so it is safe to leave in. Asking again with the same label replaces the function."
  },
  {
   "name": "usagi.clear_menu_items",
@@ -1137,5 +1172,15 @@
   "params": [],
   "optional": [],
   "info": "Cancels every active effect immediately (hitstop, screen_shake, flash, slow_mo). Useful on game-over, scene transitions, or anywhere lingering juice would clash with the new state. Reset and F5 / Ctrl+R already call this internally; this is the manual escape hatch."
+ },
+ {
+  "name": "editor.button",
+  "kind": "function",
+  "params": [
+   "label",
+   "callback"
+  ],
+  "optional": [],
+  "info": "Adds a button beside the game while it plays in the editor. Pressing it calls `callback`. Use it for tools while you make the game: `editor.button(\"Heal\", function() State.health.val = 6 end)`. Nothing shows on the handheld, so it is safe to leave in. Asking again with the same label replaces the function."
  }
 ]

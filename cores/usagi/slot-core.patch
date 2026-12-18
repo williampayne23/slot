@@ -28,112 +28,37 @@ index afb7dfe..28eb6e6 100644
 +
 +[workspace]
 diff --git a/meta/usagi.lua b/meta/usagi.lua
-index d285ebf..0920647 100644
+index d285ebf..75796ef 100644
 --- a/meta/usagi.lua
 +++ b/meta/usagi.lua
-@@ -361,7 +361,10 @@ function music.mutate(volume, pitch, pan) end
- ---- DOWN:  arrow down, S, dpad down, left stick down
- ---- BTN1:  Z, J; gamepad south face (Xbox A, PS Cross)
- ---- BTN2:  X, K; gamepad east face  (Xbox B, PS Circle)
------ BTN3:  C, L; gamepad north + west face (Xbox Y/X, PS Triangle/Square)
-+---- BTN3:  C, L; gamepad north face (Xbox Y, PS Triangle); X on the handheld
-+---- BTN4:  V, I; gamepad west face (Xbox X, PS Square); Y on the handheld
-+---- L:     Q, U; left shoulder
-+---- R:     E, O; right shoulder
- ---
- ---Mouse buttons (separate from the action constants above):
- ---
-@@ -382,6 +385,9 @@ function music.mutate(volume, pitch, pan) end
- ---@field BTN1             integer
- ---@field BTN2             integer
- ---@field BTN3             integer
-+---@field BTN4             integer
-+---@field L                integer
-+---@field R                integer
- ---@field MOUSE_LEFT       integer
- ---@field MOUSE_RIGHT      integer
- ---@field MOUSE_MIDDLE     integer
-@@ -465,19 +471,19 @@ function music.mutate(volume, pitch, pan) end
- input = {}
- 
- ---Returns true the frame any source bound to `action` first went down.
-----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
-+---@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3 / BTN4 / L / R
- ---@return boolean
- function input.pressed(action) end
- 
- ---Returns true while any source bound to `action` is held.
-----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
-+---@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3 / BTN4 / L / R
- ---@return boolean
- function input.held(action) end
- 
- ---Returns true the frame any source bound to `action` first went up
- ---(transitioned from held to released). Mirrors `input.pressed` for the
- ---release edge.
-----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
-+---@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3 / BTN4 / L / R
- ---@return boolean
- function input.released(action) end
- 
-@@ -486,7 +492,7 @@ function input.released(action) end
- ---player set via the pause menu's Configure Keys flow. Useful for
- ---rendering contextual control prompts. Returns `nil` for unknown
- ---actions or when the active source has no binding for `action`.
-----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
-+---@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3 / BTN4 / L / R
- ---@return string?
- function input.mapping_for(action) end
- 
-@@ -658,6 +664,15 @@ function usagi.to_json(t) end
- ---@param callback fun(): boolean?  called on selection; return true to keep the menu open
- function usagi.menu_item(label, callback) end
- 
+@@ -976,3 +976,18 @@ function effect.slow_mo(time, scale) end
+ ---F5 / Ctrl+R already call this internally; this is the manual
+ ---escape hatch.
+ function effect.stop() end
++
++---slot: tools for whoever is making the game, shown by the editor that
++---plays it. Upstream Usagi has no `editor` table, so a game meant to run
++---there too should check `if editor then` first.
++---@class editor
++editor = {}
++
 +---Adds a button beside the game while it plays in the editor. Pressing
 +---it calls `callback`. Use it for tools while you make the game:
-+---`usagi.button("Heal", function() State.health.val = 6 end)`. Nothing
++---`editor.button("Heal", function() State.health.val = 6 end)`. Nothing
 +---shows on the handheld, so it is safe to leave in. Asking again with the
 +---same label replaces the function.
 +---@param label string    what the button says
 +---@param callback fun()  called when the button is pressed
-+function usagi.button(label, callback) end
-+
- ---Wipes every Lua-registered menu item. Rarely needed in practice:
- ---items auto-clear on `_init` re-run. Call manually if you want to
- ---swap the registered items mid-game.
-diff --git a/src/api.rs b/src/api.rs
-index fa0a121..ad45040 100644
---- a/src/api.rs
-+++ b/src/api.rs
-@@ -4,7 +4,8 @@
- 
- use crate::config::{DEFAULT_SPRITE_SIZE, Resolution};
- use crate::input::{
--    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
-+    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_BTN4, ACTION_DOWN, ACTION_L, ACTION_LEFT, ACTION_R,
-+    ACTION_RIGHT, ACTION_UP,
-     KEY_TABLE, MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT,
- };
- use crate::shader::{ShaderManager, ShaderValue};
-@@ -172,6 +173,9 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
-     input.set("BTN1", ACTION_BTN1)?;
-     input.set("BTN2", ACTION_BTN2)?;
-     input.set("BTN3", ACTION_BTN3)?;
-+    input.set("BTN4", ACTION_BTN4)?;
-+    input.set("L", ACTION_L)?;
-+    input.set("R", ACTION_R)?;
-     input.set("MOUSE_LEFT", MOUSE_LEFT)?;
-     input.set("MOUSE_RIGHT", MOUSE_RIGHT)?;
-     input.set("MOUSE_MIDDLE", MOUSE_MIDDLE)?;
++function editor.button(label, callback) end
 diff --git a/src/buttons.rs b/src/buttons.rs
 new file mode 100644
-index 0000000..9dfe7f7
+index 0000000..121dc15
 --- /dev/null
 +++ b/src/buttons.rs
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,116 @@
 +//! Buttons a game puts in the editor that plays it.
 +//!
-+//! `usagi.button("Spawn enemy", function() ... end)` asks for a button with
++//! `editor.button("Spawn enemy", function() ... end)` asks for a button with
 +//! that label beside the running game in slot's editor; pressing it calls the
 +//! function. They are tools for whoever is making the game: nothing on the
 +//! handheld shows them, so the call is safe to leave in.
@@ -145,7 +70,7 @@ index 0000000..9dfe7f7
 +
 +use mlua::prelude::*;
 +
-+const LIST: &str = "usagi.buttons";
++const LIST: &str = "editor.buttons";
 +
 +fn list(lua: &Lua) -> LuaResult<LuaTable> {
 +    if let Ok(LuaValue::Table(t)) = lua.named_registry_value::<LuaValue>(LIST) {
@@ -156,9 +81,10 @@ index 0000000..9dfe7f7
 +    Ok(t)
 +}
 +
-+/// Installs `usagi.button` on the `usagi` table `api::setup_api` made.
++/// Installs the `editor` table and its `button`. It is a table of its own
++/// so that the engine's `usagi` table stays as upstream has it.
 +pub fn register_api(lua: &Lua) -> LuaResult<()> {
-+    let usagi: LuaTable = lua.globals().get("usagi")?;
++    let editor = lua.create_table()?;
 +    let button = lua.create_function(|lua, (label, pressed): (LuaString, LuaFunction)| {
 +        let label = label.to_string_lossy();
 +        let all = list(lua)?;
@@ -173,10 +99,11 @@ index 0000000..9dfe7f7
 +        entry.set(2, pressed)?;
 +        all.raw_push(entry)
 +    })?;
-+    usagi.set(
++    editor.set(
 +        "button",
-+        crate::api::wrap(lua, button, "usagi.button", &["string", "function"])?,
-+    )
++        crate::api::wrap(lua, button, "editor.button", &["string", "function"])?,
++    )?;
++    lua.globals().set("editor", editor)
 +}
 +
 +/// The labels, in the order they were asked for.
@@ -217,7 +144,7 @@ index 0000000..9dfe7f7
 +    #[test]
 +    fn a_button_calls_its_function() {
 +        let lua = lua();
-+        lua.load("n = 0; usagi.button('Add', function() n = n + 1 end); usagi.button('Ten', function() n = n + 10 end)")
++        lua.load("n = 0; editor.button('Add', function() n = n + 1 end); editor.button('Ten', function() n = n + 10 end)")
 +            .exec()
 +            .unwrap();
 +        assert_eq!(labels(&lua), vec!["Add", "Ten"]);
@@ -230,7 +157,7 @@ index 0000000..9dfe7f7
 +    #[test]
 +    fn asking_again_replaces_the_function() {
 +        let lua = lua();
-+        lua.load("usagi.button('Go', function() n = 1 end); usagi.button('Go', function() n = 2 end)")
++        lua.load("editor.button('Go', function() n = 1 end); editor.button('Go', function() n = 2 end)")
 +            .exec()
 +            .unwrap();
 +        assert_eq!(labels(&lua), vec!["Go"]);
@@ -241,7 +168,7 @@ index 0000000..9dfe7f7
 +    #[test]
 +    fn a_function_that_fails_says_so() {
 +        let lua = lua();
-+        lua.load("usagi.button('Bad', function() error('no') end)").exec().unwrap();
++        lua.load("editor.button('Bad', function() error('no') end)").exec().unwrap();
 +        assert!(press(&lua, "Bad").is_err());
 +    }
 +}
@@ -277,14 +204,15 @@ index 1f117c2..e70e7b3 100644
      /// duration; angle is randomized every call.
 diff --git a/src/host.rs b/src/host.rs
 new file mode 100644
-index 0000000..e7d6161
+index 0000000..d959966
 --- /dev/null
 +++ b/src/host.rs
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,78 @@
 +//! State shared with a host that embeds the engine (a libretro
 +//! frontend) in place of a window: it paces frames, feeds buttons and
 +//! takes the picture.
 +
++use sola_raylib::prelude::KeyboardKey;
 +use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 +
 +static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -308,6 +236,31 @@ index 0000000..e7d6161
 +/// press can be told from a hold.
 +pub fn set_down(mask: u32) {
 +    WAS.store(DOWN.swap(mask, Ordering::Relaxed), Ordering::Relaxed);
++}
++
++static KEYS: AtomicU32 = AtomicU32::new(0);
++
++/// The keyboard key each of the host's lettered buttons also counts as:
++/// A, B, X, Y and the two shoulders. A game asks
++/// `input.key_held(input.KEY_L)` for the left shoulder, so all six are
++/// reached with the engine's own key functions and nothing new in its API.
++pub const LETTERS: [KeyboardKey; 6] = [
++    KeyboardKey::KEY_A,
++    KeyboardKey::KEY_B,
++    KeyboardKey::KEY_X,
++    KeyboardKey::KEY_Y,
++    KeyboardKey::KEY_L,
++    KeyboardKey::KEY_R,
++];
++
++/// The host's lettered buttons that are held, as a bitmask indexed like
++/// `LETTERS`.
++pub fn keys() -> u32 {
++    KEYS.load(Ordering::Relaxed)
++}
++
++pub fn set_keys(mask: u32) {
++    KEYS.store(mask, Ordering::Relaxed);
 +}
 +
 +/// The bit of `down` for the host's menu button, which opens and backs
@@ -334,233 +287,184 @@ index 0000000..e7d6161
 +    *SAVES.lock().unwrap_or_else(|e| e.into_inner()) = dir;
 +}
 diff --git a/src/input.rs b/src/input.rs
-index 1235de0..5179815 100644
+index 1235de0..5df1a6e 100644
 --- a/src/input.rs
 +++ b/src/input.rs
-@@ -23,6 +23,13 @@ pub const ACTION_DOWN: u32 = 4;
- pub const ACTION_BTN1: u32 = 5;
- pub const ACTION_BTN2: u32 = 6;
- pub const ACTION_BTN3: u32 = 7;
-+// slot: the rest of the handheld's play buttons, a fourth face button and
-+// the two shoulders.
-+pub const ACTION_BTN4: u32 = 8;
-+pub const ACTION_L: u32 = 9;
-+pub const ACTION_R: u32 = 10;
-+/// How many actions there are. Ids run from 1 to this.
-+pub const ACTION_COUNT: usize = 10;
- 
- // Mouse button IDs. Values match raylib's `MouseButton` enum so we can
- // cast straight through; `setup_api` exposes them as `input.MOUSE_LEFT`
-@@ -167,7 +174,7 @@ struct Binding {
+@@ -167,6 +167,51 @@ struct Binding {
  /// Add a new row and a matching `ACTION_*` constant to introduce a new
  /// action; `is_valid_action` / `action_down` / `action_pressed` will
  /// automatically include it.
--const BINDINGS: [Binding; 7] = [
-+const BINDINGS: [Binding; ACTION_COUNT] = [
++/// True in a browser, where the keyboard is laid out like the handheld
++/// the games are written for: WASD or the arrows to move, H J K L for
++/// A B X Y, and U and P for the shoulders.
++pub const BROWSER: bool = cfg!(target_os = "emscripten");
++
++/// The key pressed in a browser for each of the handheld's lettered
++/// buttons, as (the key a game asks for, the key under the fingers).
++pub const BROWSER_KEYS: [(KeyboardKey, KeyboardKey); 6] = [
++    (KeyboardKey::KEY_A, KeyboardKey::KEY_H),
++    (KeyboardKey::KEY_B, KeyboardKey::KEY_J),
++    (KeyboardKey::KEY_X, KeyboardKey::KEY_K),
++    (KeyboardKey::KEY_Y, KeyboardKey::KEY_L),
++    (KeyboardKey::KEY_L, KeyboardKey::KEY_U),
++    (KeyboardKey::KEY_R, KeyboardKey::KEY_P),
++];
++
++/// The key to read from the keyboard when a game asks about `key`. In a
++/// browser the six lettered buttons sit under H J K L U P, so asking
++/// about `KEY_A` reads H, and the A key itself is only "left".
++fn key_read(key: KeyboardKey, browser: bool) -> KeyboardKey {
++    if !browser {
++        return key;
++    }
++    BROWSER_KEYS
++        .iter()
++        .find(|(asked, _)| *asked == key)
++        .map_or(key, |(_, under)| *under)
++}
++
++const BTN1_KEYS: &[KeyboardKey] = if BROWSER {
++    &[KeyboardKey::KEY_H]
++} else {
++    &[KeyboardKey::KEY_Z, KeyboardKey::KEY_J]
++};
++const BTN2_KEYS: &[KeyboardKey] = if BROWSER {
++    &[KeyboardKey::KEY_J]
++} else {
++    &[KeyboardKey::KEY_X, KeyboardKey::KEY_K]
++};
++const BTN3_KEYS: &[KeyboardKey] = if BROWSER {
++    &[KeyboardKey::KEY_K]
++} else {
++    &[KeyboardKey::KEY_C, KeyboardKey::KEY_L]
++};
++
+ const BINDINGS: [Binding; 7] = [
      // LEFT
      Binding {
-         keys: &[KeyboardKey::KEY_LEFT, KeyboardKey::KEY_A],
-@@ -193,32 +200,42 @@ const BINDINGS: [Binding; 7] = [
-         axes: &[(GamepadAxis::GAMEPAD_AXIS_LEFT_Y, 1)],
+@@ -194,7 +239,7 @@ const BINDINGS: [Binding; 7] = [
      },
      // BTN1: Z or J on keyboard; south face button (Xbox A, PS Cross).
-+    // slot: the shoulders are actions of their own (L and R), so they no
-+    // longer double as BTN1 and BTN2.
      Binding {
-         keys: &[KeyboardKey::KEY_Z, KeyboardKey::KEY_J],
--        buttons: &[
--            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
--            GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1,
--        ],
-+        buttons: &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN],
-         axes: &[],
+-        keys: &[KeyboardKey::KEY_Z, KeyboardKey::KEY_J],
++        keys: BTN1_KEYS,
+         buttons: &[
+             GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
+             GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1,
+@@ -203,7 +248,7 @@ const BINDINGS: [Binding; 7] = [
      },
      // BTN2: X or K on keyboard; east face button (Xbox B, PS Circle).
      Binding {
-         keys: &[KeyboardKey::KEY_X, KeyboardKey::KEY_K],
--        buttons: &[
--            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
--            GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
--        ],
-+        buttons: &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT],
-         axes: &[],
-     },
--    // BTN3: C or L on keyboard; north + west face buttons on gamepad
--    // (Xbox Y/X, PS Triangle/Square). Both faces fire BTN3 because either
--    // is much easier to hit than reaching across the diamond from A.
-+    // BTN3: C or L on keyboard; north face button (Xbox Y, PS Triangle).
-+    // slot: west is BTN4 now, where upstream has both fire BTN3.
+-        keys: &[KeyboardKey::KEY_X, KeyboardKey::KEY_K],
++        keys: BTN2_KEYS,
+         buttons: &[
+             GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
+             GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
+@@ -214,7 +259,7 @@ const BINDINGS: [Binding; 7] = [
+     // (Xbox Y/X, PS Triangle/Square). Both faces fire BTN3 because either
+     // is much easier to hit than reaching across the diamond from A.
      Binding {
-         keys: &[KeyboardKey::KEY_C, KeyboardKey::KEY_L],
--        buttons: &[
--            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP,
--            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT,
--        ],
-+        buttons: &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP],
-+        axes: &[],
-+    },
-+    // BTN4: V or I on keyboard; west face button (Xbox X, PS Square).
-+    Binding {
-+        keys: &[KeyboardKey::KEY_V, KeyboardKey::KEY_I],
-+        buttons: &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT],
-+        axes: &[],
-+    },
-+    // L: Q or U on keyboard; left shoulder.
-+    Binding {
-+        keys: &[KeyboardKey::KEY_Q, KeyboardKey::KEY_U],
-+        buttons: &[GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1],
-+        axes: &[],
-+    },
-+    // R: E or O on keyboard; right shoulder.
-+    Binding {
-+        keys: &[KeyboardKey::KEY_E, KeyboardKey::KEY_O],
-+        buttons: &[GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1],
-         axes: &[],
-     },
- ];
-@@ -231,14 +248,8 @@ fn binding(action: u32) -> Option<&'static Binding> {
- // south (vs Xbox/PS where the primary lands on south). To make
- // BTN1=primary and BTN2=cancel feel native on Switch, swap south/east
- // for those two actions. Triggers (LB/RB) and BTN3 stay put.
--const SWITCH_BTN1_BUTTONS: [GamepadButton; 2] = [
--    GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
--    GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1,
--];
--const SWITCH_BTN2_BUTTONS: [GamepadButton; 2] = [
--    GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
--    GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
--];
-+const SWITCH_BTN1_BUTTONS: [GamepadButton; 1] = [GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT];
-+const SWITCH_BTN2_BUTTONS: [GamepadButton; 1] = [GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN];
- 
- /// Gamepad face buttons that fire `action` for the given family. Same
- /// as the static `BINDINGS[i].buttons` for everyone except Switch on
-@@ -258,7 +269,9 @@ fn effective_face_buttons(action: u32, family: GamepadFamily) -> &'static [Gamep
- 
- /// Display names for `ACTION_*`, indexed by `action - 1`. Used by the
- /// pause menu's Input views.
--pub const ACTION_NAMES: [&str; 7] = ["LEFT", "RIGHT", "UP", "DOWN", "BTN1", "BTN2", "BTN3"];
-+pub const ACTION_NAMES: [&str; ACTION_COUNT] = [
-+    "LEFT", "RIGHT", "UP", "DOWN", "BTN1", "BTN2", "BTN3", "BTN4", "L", "R",
-+];
- 
- fn key_label(k: KeyboardKey) -> &'static str {
-     crate::keymap::key_label(k).unwrap_or("?")
-@@ -486,8 +499,8 @@ pub fn binding_columns(
-     keymap: &Keymap,
-     pad_map: &PadMap,
-     family: GamepadFamily,
--) -> [(&'static str, String, String); 7] {
--    let mut out: [(&'static str, String, String); 7] =
-+) -> [(&'static str, String, String); ACTION_COUNT] {
-+    let mut out: [(&'static str, String, String); ACTION_COUNT] =
-         std::array::from_fn(|i| (ACTION_NAMES[i], String::new(), String::new()));
-     for (i, b) in BINDINGS.iter().enumerate() {
-         let action = (i + 1) as u32;
-@@ -981,7 +994,7 @@ pub struct InputState {
-     /// Per-action label for the currently-active source's primary
-     /// binding. Indexed by `action - 1`. Pre-computed in `sample` so
-     /// the `input.mapping_for` Lua closure stays cheap.
--    mapping: [Option<&'static str>; 7],
-+    mapping: [Option<&'static str>; ACTION_COUNT],
-     last_source: InputSource,
-     /// Slot of the most recently active gamepad, carried forward across
-     /// frames so glyphs stay stable when no input fires. `None` until
-@@ -1104,6 +1117,15 @@ impl InputState {
+-        keys: &[KeyboardKey::KEY_C, KeyboardKey::KEY_L],
++        keys: BTN3_KEYS,
+         buttons: &[
+             GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP,
+             GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT,
+@@ -1050,13 +1095,14 @@ impl InputState {
+         let mut keys_released = 0u128;
+         for (i, (_, key)) in KEY_TABLE.iter().enumerate() {
+             let bit = 1u128 << i;
+-            if rl.is_key_down(*key) {
++            let key = key_read(*key, BROWSER);
++            if rl.is_key_down(key) {
+                 keys_held |= bit;
+             }
+-            if rl.is_key_pressed(*key) {
++            if rl.is_key_pressed(key) {
+                 keys_pressed |= bit;
+             }
+-            if rl.is_key_released(*key) {
++            if rl.is_key_released(key) {
+                 keys_released |= bit;
+             }
+         }
+@@ -1104,6 +1150,25 @@ impl InputState {
          self.gamepad_family
      }
  
-+    /// Adds buttons an embedding host holds down. `down` is a bitmask
-+    /// indexed by `action - 1`, like the action fields.
-+    pub fn merge_host(&mut self, down: u32, prior: InputState) {
++    /// Adds what an embedding host holds down. `down` is a bitmask of
++    /// actions indexed by `action - 1`, like the action fields, and
++    /// `keys` lists keyboard keys the host's buttons stand for.
++    pub fn merge_host(&mut self, down: u32, keys: &[KeyboardKey], prior: InputState) {
 +        let was = prior.actions_down;
 +        self.actions_down |= down;
 +        self.actions_pressed |= self.actions_down & !was;
 +        self.actions_released = (self.actions_released | was) & !self.actions_down;
++
++        let was = prior.keys_held;
++        for key in keys {
++            if let Some(i) = key_bit_index(*key as i32 as u32) {
++                self.keys_held |= 1u128 << i;
++            }
++        }
++        self.keys_pressed |= self.keys_held & !was;
++        self.keys_released = (self.keys_released | was) & !self.keys_held;
 +    }
 +
      pub fn action_down(&self, action: u32) -> bool {
          action
              .checked_sub(1)
-@@ -1279,6 +1301,9 @@ mod tests {
-             ACTION_BTN1,
-             ACTION_BTN2,
-             ACTION_BTN3,
-+            ACTION_BTN4,
-+            ACTION_L,
-+            ACTION_R,
-         ] {
-             assert!(is_valid_action(a), "action {a} should be valid");
+@@ -1788,6 +1853,18 @@ mod tests {
+         assert!(!point_in_game_area(90, 180, res));
+     }
+ 
++    #[test]
++    fn a_browser_reads_the_lettered_buttons_from_the_home_row() {
++        use KeyboardKey::*;
++        let read = |key| key_read(key, true);
++        assert_eq!(
++            [KEY_A, KEY_B, KEY_X, KEY_Y, KEY_L, KEY_R].map(read),
++            [KEY_H, KEY_J, KEY_K, KEY_L, KEY_U, KEY_P]
++        );
++        assert_eq!(read(KEY_SPACE), KEY_SPACE);
++        assert_eq!(key_read(KEY_A, false), KEY_A);
++    }
++
+     fn sampled_with(actions_down: u32, keys_held: u128) -> InputState {
+         InputState {
+             actions_down,
+@@ -1800,6 +1877,26 @@ mod tests {
          }
-@@ -1287,7 +1312,7 @@ mod tests {
-     #[test]
-     fn unknown_actions_are_not_valid() {
-         assert!(!is_valid_action(0));
--        assert!(!is_valid_action(8));
-+        assert!(!is_valid_action(ACTION_COUNT as u32 + 1));
-         assert!(!is_valid_action(99));
-         assert!(!is_valid_action(u32::MAX));
-     }
-@@ -1529,11 +1554,10 @@ mod tests {
-             !btn2_tokens.contains(&"B"),
-             "BTN2 must not still list 'B' (face-right): {btn2_gp}",
-         );
--        // RB still appears for BTN2 since the trigger wasn't claimed.
--        assert!(
--            btn2_tokens.contains(&"RB"),
--            "BTN2 keeps its RB default: {btn2_gp}",
--        );
-+        // slot: RB is R's own button now, so it is listed there and not on BTN2.
-+        assert!(!btn2_tokens.contains(&"RB"), "BTN2 has no RB: {btn2_gp}");
-+        let (_, _, r_gp) = &cols[ACTION_R as usize - 1];
-+        assert_eq!(r_gp, "RB", "R keeps its RB default");
      }
  
++    // slot: a host's lettered buttons read as keyboard keys.
++    #[test]
++    fn a_host_button_reads_as_its_key() {
++        let l = KeyboardKey::KEY_L as i32 as u32;
++        let x = KeyboardKey::KEY_X as i32 as u32;
++
++        let mut first = InputState::default();
++        first.merge_host(0, &[KeyboardKey::KEY_L], InputState::default());
++        assert!(first.key_held(l) && first.key_pressed(l) && !first.key_released(l));
++        assert!(!first.key_held(x));
++
++        let mut second = InputState::default();
++        second.merge_host(0, &[KeyboardKey::KEY_L], first);
++        assert!(second.key_held(l) && !second.key_pressed(l));
++
++        let mut third = InputState::default();
++        third.merge_host(0, &[], second);
++        assert!(!third.key_held(l) && third.key_released(l));
++    }
++
      #[test]
-@@ -1556,9 +1580,21 @@ mod tests {
-         // BTN3 untouched on Nintendo.
-         let n_btn3 = effective_face_buttons(ACTION_BTN3, GamepadFamily::Nintendo);
-         assert_eq!(n_btn3.first().copied(), Some(GAMEPAD_BUTTON_RIGHT_FACE_UP));
--        // Triggers (LB/RB) preserved across the swap.
--        assert!(n_btn1.contains(&GAMEPAD_BUTTON_LEFT_TRIGGER_1));
--        assert!(n_btn2.contains(&GAMEPAD_BUTTON_RIGHT_TRIGGER_1));
-+        // slot: the shoulders are L and R on every family, and BTN4 is west.
-+        assert_eq!(
-+            effective_face_buttons(ACTION_L, GamepadFamily::Nintendo),
-+            &[GAMEPAD_BUTTON_LEFT_TRIGGER_1]
-+        );
-+        assert_eq!(
-+            effective_face_buttons(ACTION_R, GamepadFamily::Nintendo),
-+            &[GAMEPAD_BUTTON_RIGHT_TRIGGER_1]
-+        );
-+        assert_eq!(
-+            effective_face_buttons(ACTION_BTN4, GamepadFamily::Xbox),
-+            &[GAMEPAD_BUTTON_RIGHT_FACE_LEFT]
-+        );
-+        assert!(!n_btn1.contains(&GAMEPAD_BUTTON_LEFT_TRIGGER_1));
-+        assert!(!n_btn2.contains(&GAMEPAD_BUTTON_RIGHT_TRIGGER_1));
-     }
- 
-     #[test]
-diff --git a/src/keymap.rs b/src/keymap.rs
-index ec4c657..2f44ec3 100644
---- a/src/keymap.rs
-+++ b/src/keymap.rs
-@@ -9,7 +9,7 @@ use sola_raylib::prelude::*;
- #[cfg(not(target_os = "emscripten"))]
- const KEYMAP_FILE: &str = "keymap.json";
- 
--const ACTION_COUNT: usize = 7;
-+const ACTION_COUNT: usize = crate::input::ACTION_COUNT;
- 
- /// Per-action keyboard override. `overrides[i]` corresponds to action
- /// id `i + 1` (matching the indexing scheme in `input::BINDINGS`).
+     fn mouse_scroll_returns_sampled_value() {
+         let state = InputState {
 diff --git a/src/libretro.rs b/src/libretro.rs
 new file mode 100644
-index 0000000..7a8df5d
+index 0000000..23eecbe
 --- /dev/null
 +++ b/src/libretro.rs
-@@ -0,0 +1,459 @@
+@@ -0,0 +1,466 @@
 +//! The engine as a libretro core: the frontend loads a project's
 +//! `main.lua`, runs one frame per `retro_run`, and gets the picture as
 +//! XRGB8888 at the game's own size.
@@ -595,6 +499,9 @@ index 0000000..7a8df5d
 +const PAD_X: c_uint = 9;
 +const PAD_L: c_uint = 10;
 +const PAD_R: c_uint = 11;
++
++/// The lettered buttons, in the order of `host::LETTERS`.
++const LETTER_PADS: [c_uint; 6] = [PAD_A, PAD_B, PAD_X, PAD_Y, PAD_L, PAD_R];
 +
 +#[repr(C)]
 +pub struct GameInfo {
@@ -883,9 +790,6 @@ index 0000000..7a8df5d
 +        (input::ACTION_BTN1, &[PAD_A]),
 +        (input::ACTION_BTN2, &[PAD_B]),
 +        (input::ACTION_BTN3, &[PAD_X]),
-+        (input::ACTION_BTN4, &[PAD_Y]),
-+        (input::ACTION_L, &[PAD_L]),
-+        (input::ACTION_R, &[PAD_R]),
 +    ] {
 +        if ids.iter().any(|id| held(*id)) {
 +            down |= 1 << (action - 1);
@@ -895,6 +799,13 @@ index 0000000..7a8df5d
 +        down |= crate::host::MENU;
 +    }
 +    crate::host::set_down(down);
++    let mut keys = 0u32;
++    for (i, id) in LETTER_PADS.iter().enumerate() {
++        if held(*id) {
++            keys |= 1 << i;
++        }
++    }
++    crate::host::set_keys(keys);
 +
 +    CORE.with(|c| {
 +        let mut c = c.borrow_mut();
@@ -1073,157 +984,11 @@ index a7d70b7..65b1a1f 100644
 +pub extern "C" fn glfwJoystickIsGamepad(_jid: i32) -> i32 {
 +    0
 +}
-diff --git a/src/pad_map.rs b/src/pad_map.rs
-index 5cd1914..90aeed2 100644
---- a/src/pad_map.rs
-+++ b/src/pad_map.rs
-@@ -11,18 +11,25 @@
- //! want).
- 
- use crate::game_id::GameId;
--use crate::input::{ACTION_BTN1, ACTION_BTN2, ACTION_BTN3};
-+use crate::input::{ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_BTN4, ACTION_L, ACTION_R};
- use sola_raylib::prelude::*;
- 
- #[cfg(not(target_os = "emscripten"))]
- const PAD_MAP_FILE: &str = "pad_map.json";
- 
- /// One slot per remappable action. Index 0 = BTN1, 1 = BTN2, 2 = BTN3.
--pub const PAD_OVERRIDE_COUNT: usize = 3;
-+pub const PAD_OVERRIDE_COUNT: usize = 6;
- 
- /// Action ids the pad config screen iterates over. Order matches the
- /// `overrides` array indexing.
--pub const PAD_ACTIONS: [u32; PAD_OVERRIDE_COUNT] = [ACTION_BTN1, ACTION_BTN2, ACTION_BTN3];
-+pub const PAD_ACTIONS: [u32; PAD_OVERRIDE_COUNT] = [
-+    ACTION_BTN1,
-+    ACTION_BTN2,
-+    ACTION_BTN3,
-+    ACTION_BTN4,
-+    ACTION_L,
-+    ACTION_R,
-+];
- 
- #[derive(Debug, Clone, PartialEq, Eq)]
- pub struct PadMap {
-diff --git a/src/pause.rs b/src/pause.rs
-index ebf6250..bfc6b79 100644
---- a/src/pause.rs
-+++ b/src/pause.rs
-@@ -54,7 +54,7 @@ use sola_raylib::prelude::*;
- /// Number of abstract input actions (LEFT, RIGHT, UP, DOWN, BTN1,
- /// BTN2, BTN3). Used to size the Tester snapshot and the Key Config
- /// capture loop.
--pub(crate) const ACTION_COUNT: usize = 7;
-+pub(crate) const ACTION_COUNT: usize = crate::input::ACTION_COUNT;
- 
- /// Transitions emitted by the menu and applied by the session.
- /// Anything touching the session, audio, or disk goes through here.
-@@ -974,12 +974,15 @@ mod tests {
-             KeyboardKey::KEY_J,
-             KeyboardKey::KEY_K,
-             KeyboardKey::KEY_L,
-+            KeyboardKey::KEY_V,
-+            KeyboardKey::KEY_Q,
-+            KeyboardKey::KEY_E,
-         ];
- 
--        for key in &captures[..6] {
-+        for key in &captures[..9] {
-             assert_eq!(capture(&mut m, &s, &k, *key), None);
-         }
--        let final_action = capture(&mut m, &s, &k, captures[6]);
-+        let final_action = capture(&mut m, &s, &k, captures[9]);
-         match final_action {
-             Some(PauseAction::SetKeymap(km)) => {
-                 for (i, key) in captures.iter().enumerate() {
-@@ -1126,12 +1129,15 @@ mod tests {
-             GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
-             GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
-             GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
-+            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP,
-+            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT,
-+            GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1,
-         ];
- 
--        for btn in &captures[..2] {
-+        for btn in &captures[..5] {
-             assert_eq!(capture_button(&mut m, &s, &k, &p, *btn), None);
-         }
--        let final_action = capture_button(&mut m, &s, &k, &p, captures[2]);
-+        let final_action = capture_button(&mut m, &s, &k, &p, captures[5]);
-         match final_action {
-             Some(PauseAction::SetGamepadMap(pm)) => {
-                 for (i, btn) in captures.iter().enumerate() {
-diff --git a/src/pause/input_tester.rs b/src/pause/input_tester.rs
-index e400766..898bc6f 100644
---- a/src/pause/input_tester.rs
-+++ b/src/pause/input_tester.rs
-@@ -9,7 +9,8 @@ use super::PauseAction;
- use super::PauseMenu;
- use super::inputs::{Maps, MenuInputs};
- use crate::input::{
--    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
-+    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_BTN4, ACTION_DOWN, ACTION_L, ACTION_LEFT, ACTION_R,
-+    ACTION_RIGHT, ACTION_UP,
-     GamepadFamily, binding_columns,
- };
- use crate::palette;
-@@ -43,7 +44,7 @@ impl PauseMenu {
-         let btn_cell = 12.0_f32;
-         let gap = 2.0_f32;
-         let dpad_w = dpad_cell * 3.0 + gap * 2.0;
--        let btn_w = btn_cell * 3.0 + gap * 2.0;
-+        let btn_w = btn_cell * 4.0 + gap * 3.0;
-         let cluster_gap = 16.0_f32;
-         let cluster_total = dpad_w + cluster_gap + btn_w;
-         let dpad_x = ((res.w - cluster_total) * 0.5).round();
-@@ -105,13 +106,20 @@ impl PauseMenu {
-         // cluster reads like a gamepad face. Numbered for clarity.
-         let btn_x = dpad_x + dpad_w + cluster_gap;
-         let dpad_h = dpad_cell * 3.0 + gap * 2.0;
--        let btn_y = dpad_y + (dpad_h - btn_cell) * 0.5;
-+        // slot: two rows, the shoulders above the ends of the face buttons.
-+        let rows_h = btn_cell * 2.0 + gap;
-+        let top_y = dpad_y + (dpad_h - rows_h) * 0.5;
-+        let btn_y = top_y + btn_cell + gap;
-+        let step = btn_cell + gap;
-         let btn_cells = [
--            (btn_x, ACTION_BTN1, "1"),
--            (btn_x + btn_cell + gap, ACTION_BTN2, "2"),
--            (btn_x + (btn_cell + gap) * 2.0, ACTION_BTN3, "3"),
-+            (btn_x, top_y, ACTION_L, "L"),
-+            (btn_x + step * 3.0, top_y, ACTION_R, "R"),
-+            (btn_x, btn_y, ACTION_BTN1, "1"),
-+            (btn_x + step, btn_y, ACTION_BTN2, "2"),
-+            (btn_x + step * 2.0, btn_y, ACTION_BTN3, "3"),
-+            (btn_x + step * 3.0, btn_y, ACTION_BTN4, "4"),
-         ];
--        for (cx, action, label) in btn_cells {
-+        for (cx, btn_y, action, label) in btn_cells {
-             let on = self.tester_input[action as usize - 1];
-             draw_box(d, cx, btn_y, btn_cell, on);
-             // Centered digit; black on filled, white on outlined so
-@@ -144,7 +152,13 @@ impl PauseMenu {
-         let name_x = (res.w * 0.15).round();
-         let kb_x = (res.w * 0.29).round();
-         let gp_x = (res.w * 0.52).round();
--        for (name, kb, gp) in binding_columns(maps.keymap, maps.pad_map, gamepad_family).iter() {
-+        // slot: the four directions are left out of the table. With ten
-+        // actions it no longer fits a 160-high screen, and the D-pad above
-+        // already shows them.
-+        for (name, kb, gp) in binding_columns(maps.keymap, maps.pad_map, gamepad_family)
-+            .iter()
-+            .skip(4)
-+        {
-             d.draw_text_ex(font, name, Vector2::new(name_x, list_y), size, 0.0, white);
-             d.draw_text_ex(font, kb, Vector2::new(kb_x, list_y), size, 0.0, white);
-             d.draw_text_ex(font, gp, Vector2::new(gp_x, list_y), size, 0.0, white);
 diff --git a/src/pause/inputs.rs b/src/pause/inputs.rs
-index 2855212..d69404a 100644
+index 2855212..fd67d31 100644
 --- a/src/pause/inputs.rs
 +++ b/src/pause/inputs.rs
-@@ -112,6 +112,24 @@ pub(super) fn read_inputs(
+@@ -112,14 +112,33 @@ pub(super) fn read_inputs(
      pause_open: bool,
      capturing: bool,
  ) -> MenuInputs {
@@ -1248,42 +1013,16 @@ index 2855212..d69404a 100644
      let alt_held =
          rl.is_key_down(KeyboardKey::KEY_LEFT_ALT) || rl.is_key_down(KeyboardKey::KEY_RIGHT_ALT);
      let enter = rl.is_key_pressed(KeyboardKey::KEY_ENTER) && !alt_held;
-diff --git a/src/pause/key_config.rs b/src/pause/key_config.rs
-index 8dfbe61..9382b08 100644
---- a/src/pause/key_config.rs
-+++ b/src/pause/key_config.rs
-@@ -167,9 +167,22 @@ impl PauseMenu {
-             .iter()
-             .map(|(_, name, label)| font.measure_text(&format!("{name}: {label}"), size, 0.0).x)
-             .fold(0.0_f32, f32::max);
--        let item_x = ((res.w - widest) * 0.5).round();
-+        // slot: with ten actions the list is too tall for a small screen,
-+        // so it wraps into a second column when it would run into the footer.
-+        let room = res.h - y - (size + 8.0) * 2.0;
-+        let per_column = if entries.len() as f32 * line_h > room {
-+            entries.len().div_ceil(2)
-+        } else {
-+            entries.len()
-+        };
-+        let columns = entries.len().div_ceil(per_column) as f32;
-+        let column_w = widest + 16.0;
-+        let first_x = ((res.w - column_w * columns + 16.0) * 0.5).round();
-+        let top = y;
- 
-         for (i, name, label) in entries {
-+            let item_x = first_x + column_w * (i / per_column) as f32;
-+            y = top + line_h * (i % per_column) as f32;
-             let line = format!("{name}: {label}");
-             // Highlight the current row so the eye snaps to it
-             // without parsing the header.
-@@ -183,7 +196,6 @@ impl PauseMenu {
-                 );
-             }
-             d.draw_text_ex(font, &line, Vector2::new(item_x, y), size, 0.0, color);
--            y += line_h;
-         }
- 
-         // Footer with the three keyboard hotkeys. At the default
+     let start_press = gamepad_start_pressed(rl);
+     // Backspace backs out like Esc (Esc is disabled in web fullscreen), except
+     // in capture views where it undoes the last binding.
++    // In a browser P is the right shoulder button, so it is not also pause.
+     let toggle = rl.is_key_pressed(KeyboardKey::KEY_ESCAPE)
+-        || rl.is_key_pressed(KeyboardKey::KEY_P)
++        || (!input::BROWSER && rl.is_key_pressed(KeyboardKey::KEY_P))
+         || start_press
+         || (enter && !pause_open)
+         || (!capturing && rl.is_key_pressed(KeyboardKey::KEY_BACKSPACE));
 diff --git a/src/save.rs b/src/save.rs
 index 2a40458..ce5a736 100644
 --- a/src/save.rs
@@ -1299,7 +1038,7 @@ index 2a40458..ce5a736 100644
      // qualifier and organization keep the path short on macOS. We get
      // `~/Library/Application Support/<game_id>` instead of
 diff --git a/src/session.rs b/src/session.rs
-index 8225ec3..68287f1 100644
+index 8225ec3..5dd02c6 100644
 --- a/src/session.rs
 +++ b/src/session.rs
 @@ -576,6 +576,11 @@ fn install_core_apis(lua: &Lua, dev: bool, vfs: &Rc<dyn VirtualFs>) -> crate::Re
@@ -1449,17 +1188,24 @@ index 8225ec3..68287f1 100644
          if self.config.pause_menu {
              let menu_labels = crate::menu_items::snapshot_labels(&self.menu_items);
              let pause_action = self.pause.update(
-@@ -1269,6 +1325,9 @@ impl Session {
+@@ -1269,6 +1325,16 @@ impl Session {
                  prior_pad: prior_state.last_pad(),
              },
          );
 +        if crate::host::active() {
-+            sampled.merge_host(crate::host::down() & !crate::host::MENU, prior_state);
++            let letters = crate::host::keys();
++            let keys: Vec<KeyboardKey> = crate::host::LETTERS
++                .iter()
++                .enumerate()
++                .filter(|(i, _)| letters & (1 << i) != 0)
++                .map(|(_, key)| *key)
++                .collect();
++            sampled.merge_host(crate::host::down() & !crate::host::MENU, &keys, prior_state);
 +        }
          // Refresh the swallow mask while the menu is up or just
          // closed; otherwise drain it as the player releases each
          // suppressed input. Apply before storing so user Lua never
-@@ -1315,7 +1374,14 @@ impl Session {
+@@ -1315,7 +1381,14 @@ impl Session {
              self.effects.borrow_mut().tick(dt);
              let frozen = self.effects.borrow().frozen();
              let scaled_dt = dt * self.effects.borrow().time_scale();
@@ -1475,7 +1221,7 @@ index 8225ec3..68287f1 100644
                  self.run_update(scaled_dt);
              }
              self.run_draw(dt, fps);
-@@ -1340,7 +1406,16 @@ impl Session {
+@@ -1340,7 +1413,16 @@ impl Session {
              self.screen_pixels = crate::pixels::Pixels::from_render_texture(&self.rt);
          }
  
@@ -1493,7 +1239,7 @@ index 8225ec3..68287f1 100644
          // Cheap when USAGI_VERBOSE is off: the sampler short-circuits
          // before touching mlua's allocator. Passing `&self.lua` rather
          // than a pre-fetched `used_memory()` keeps the off-path at a
-@@ -1522,6 +1597,32 @@ impl Session {
+@@ -1522,6 +1604,32 @@ impl Session {
          )
      }
  
@@ -1526,7 +1272,7 @@ index 8225ec3..68287f1 100644
      fn reset_game(&mut self) {
          self.pause.close();
          self.effects.borrow_mut().reset();
-@@ -3037,3 +3138,24 @@ mod tests {
+@@ -3037,3 +3145,24 @@ mod tests {
          assert_eq!(lua.globals().get::<f32>("W").unwrap(), 400.0);
      }
  }
@@ -1771,7 +1517,7 @@ index 0000000..b7cccec
 +}
 diff --git a/src/watch.rs b/src/watch.rs
 new file mode 100644
-index 0000000..2008ed1
+index 0000000..f8c4391
 --- /dev/null
 +++ b/src/watch.rs
 @@ -0,0 +1,300 @@
@@ -1802,7 +1548,7 @@ index 0000000..2008ed1
 +/// Lua typed at the page's console, to be run in the game.
 +const PROMPT: &str = "/run.lua";
 +const HOLD: &str = "/debug.json";
-+/// The labels of the buttons the game asked for with `usagi.button`, as a JSON list.
++/// The labels of the buttons the game asked for with `editor.button`, as a JSON list.
 +const BUTTONS: &str = "/buttons.json";
 +/// The label of a button pressed in the page.
 +const PRESSED: &str = "/press.txt";

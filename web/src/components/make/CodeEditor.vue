@@ -168,7 +168,7 @@ const hover = hoverTooltip((view, pos) => {
 })
 
 // The engine's names for the controls say nothing of which button each is, so hovering one tells you.
-const BUTTON = /\binput\.(BTN[1234]|LEFT|RIGHT|UP|DOWN|L|R)\b/g
+const BUTTON = /\binput\.(BTN[123]|LEFT|RIGHT|UP|DOWN|KEY_[ABXYLR])\b/g
 const buttons = hoverTooltip((view, pos) => {
   const line = view.state.doc.lineAt(pos)
   for (const m of line.text.matchAll(BUTTON)) {

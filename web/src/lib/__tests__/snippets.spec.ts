@@ -34,6 +34,7 @@ describe('the code that plays a sound or music', () => {
   })
   it('can wait for a button', () => {
     expect(soundCode('jump', { ...PLAIN_SOUND, when: 'BTN1' })).toBe('if input.pressed(input.BTN1) then\n  sfx.play("jump")\nend')
+    expect(soundCode('jump', { ...PLAIN_SOUND, when: 'KEY_L' })).toBe('if input.key_pressed(input.KEY_L) then\n  sfx.play("jump")\nend')
   })
   it('loops music or plays it once', () => {
     expect(musicCode('theme')).toBe('music.loop("theme")')

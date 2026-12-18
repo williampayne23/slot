@@ -85,7 +85,7 @@
           lastState = text
           parent.postMessage({ type: 'usagi-state', text }, location.origin)
         }
-        // The buttons the game asked for with usagi.button, whenever the list changes.
+        // The buttons the game asked for with editor.button, whenever the list changes.
         try {
           const buttons = Module.FS.readFile('/buttons.json', { encoding: 'utf8' })
           if (buttons !== lastButtons) {

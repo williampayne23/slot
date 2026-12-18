@@ -60,7 +60,8 @@ export function animatable(r: Region): boolean {
   return r.rows === 1 && r.cols > 1
 }
 
-export const BUTTONS = ['BTN1', 'BTN2', 'BTN3', 'BTN4', 'L', 'R', 'LEFT', 'RIGHT', 'UP', 'DOWN'] as const
+/** What a sound can be set off by. The KEY_ ones are the handheld's lettered buttons, which a game reads as keys. */
+export const BUTTONS = ['BTN1', 'BTN2', 'BTN3', 'KEY_Y', 'KEY_L', 'KEY_R', 'LEFT', 'RIGHT', 'UP', 'DOWN'] as const
 
 export interface SoundUse {
   volume: number
@@ -75,7 +76,8 @@ export const PLAIN_SOUND: SoundUse = { volume: 1, pitch: 1, pan: 0, when: '' }
 export function soundCode(name: string, use: SoundUse = PLAIN_SOUND): string {
   const plain = use.volume === 1 && use.pitch === 1 && use.pan === 0
   const call = plain ? `sfx.play(${quoted(name)})` : `sfx.play_ex(${quoted(name)}, ${num(use.volume)}, ${num(use.pitch)}, ${num(use.pan)})`
-  return use.when ? `if input.pressed(input.${use.when}) then\n  ${call}\nend` : call
+  const pressed = use.when.startsWith('KEY_') ? 'key_pressed' : 'pressed'
+  return use.when ? `if input.${pressed}(input.${use.when}) then\n  ${call}\nend` : call
 }
 
 export interface MusicUse {

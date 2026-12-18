@@ -7,8 +7,19 @@ import json
 import re
 import sys
 
-# The handheld has no keyboard or mouse, so these would only mislead.
-SKIP = re.compile(r"^input\.(KEY_|MOUSE_|SOURCE_|mouse|key_)")
+# The handheld has no mouse, so these would only mislead.
+SKIP = re.compile(r"^input\.(KEY_|MOUSE_|SOURCE_|mouse)")
+
+# The handheld has no keyboard either, but its lettered buttons count as the
+# keys of the same letters, which is how a game reads X, Y, L and R.
+LETTERS = {
+    "A": "The A button on the handheld, and H on a keyboard here. A is also input.BTN1.",
+    "B": "The B button on the handheld, and J on a keyboard here. B is also input.BTN2.",
+    "X": "The X button on the handheld, and K on a keyboard here. X is also input.BTN3.",
+    "Y": "The Y button on the handheld, and L on a keyboard here.",
+    "L": "The left shoulder button on the handheld, and U on a keyboard here.",
+    "R": "The right shoulder button on the handheld, and P on a keyboard here.",
+}
 
 
 def prose(doc):
@@ -49,7 +60,11 @@ def main(source, out):
             })
         if line.strip():
             doc = []
-    entries = [e for e in entries if not SKIP.match(e["name"])]
+    for e in entries:
+        letter = e["name"].removeprefix("input.KEY_")
+        if e["name"].startswith("input.KEY_") and letter in LETTERS:
+            e["info"] = LETTERS[letter]
+    entries = [e for e in entries if not SKIP.match(e["name"]) or e.get("info") in LETTERS.values()]
     with open(out, "w", encoding="utf-8") as f:
         json.dump(entries, f, indent=1, ensure_ascii=False)
         f.write("\n")
