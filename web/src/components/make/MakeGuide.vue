@@ -37,39 +37,35 @@ onUnmounted(() => document.removeEventListener('keydown', onKeydown))
           <li>{{ $t('make.guide.buttonAgain') }}</li>
           <li>{{ $t(STANDALONE ? 'make.guide.buttonExported' : 'make.guide.buttonHandheld') }}</li>
         </ul>
-        <template v-if="STANDALONE">
-          <p class="text-sm text-muted-foreground">{{ $t('make.guide.buttonGuard') }}</p>
-          <pre class="guide-code">{{ GUARD }}</pre>
-        </template>
+        <p class="text-sm text-muted-foreground">{{ $t('make.guide.buttonGuard') }}</p>
+        <pre class="guide-code">{{ GUARD }}</pre>
       </section>
 
-      <template v-if="STANDALONE">
-        <section class="space-y-2">
-          <h3 class="font-semibold">{{ $t('make.guide.exportTitle') }}</h3>
-          <dl class="space-y-2 text-sm">
-            <div v-for="kind in ['folder', 'web', 'bundle'] as const" :key="kind">
-              <dt class="font-medium">{{ $t(`make.guide.${kind}Name`) }}</dt>
-              <dd class="text-muted-foreground">{{ $t(`make.guide.${kind}What`) }}</dd>
-            </div>
-          </dl>
-        </section>
+      <section class="space-y-2">
+        <h3 class="font-semibold">{{ $t('make.guide.exportTitle') }}</h3>
+        <dl class="space-y-2 text-sm">
+          <div v-for="kind in ['folder', 'web', 'bundle'] as const" :key="kind">
+            <dt class="font-medium">{{ $t(`make.guide.${kind}Name`) }}</dt>
+            <dd class="text-muted-foreground">{{ $t(`make.guide.${kind}What`) }}</dd>
+          </div>
+        </dl>
+      </section>
 
-        <section class="space-y-2">
-          <h3 class="font-semibold">{{ $t('make.guide.buildTitle') }}</h3>
-          <p class="text-sm text-muted-foreground">
-            {{ $t('make.guide.buildNeeds') }}
-            <a :href="USAGI_INSTALL" target="_blank" rel="noopener noreferrer" class="underline hover:text-foreground">{{ $t('make.guide.install') }}</a>
-          </p>
-          <p class="text-sm text-muted-foreground">{{ $t('make.guide.runBundle') }}</p>
-          <pre class="guide-code">usagi run my-game.usagi</pre>
-          <p class="text-sm text-muted-foreground">{{ $t('make.guide.buildFolder') }}</p>
-          <pre class="guide-code">usagi export "My Game"</pre>
-          <p class="text-sm text-muted-foreground">
-            {{ $t('make.guide.buildMore') }}
-            <a :href="USAGI_EXPORT" target="_blank" rel="noopener noreferrer" class="underline hover:text-foreground">{{ $t('make.guide.exportDocs') }}</a>
-          </p>
-        </section>
-      </template>
+      <section class="space-y-2">
+        <h3 class="font-semibold">{{ $t('make.guide.buildTitle') }}</h3>
+        <p class="text-sm text-muted-foreground">
+          {{ $t('make.guide.buildNeeds') }}
+          <a :href="USAGI_INSTALL" target="_blank" rel="noopener noreferrer" class="underline hover:text-foreground">{{ $t('make.guide.install') }}</a>
+        </p>
+        <p class="text-sm text-muted-foreground">{{ $t('make.guide.runBundle') }}</p>
+        <pre class="guide-code">usagi run my-game.usagi</pre>
+        <p class="text-sm text-muted-foreground">{{ $t('make.guide.buildFolder') }}</p>
+        <pre class="guide-code">usagi export "My Game"</pre>
+        <p class="text-sm text-muted-foreground">
+          {{ $t('make.guide.buildMore') }}
+          <a :href="USAGI_EXPORT" target="_blank" rel="noopener noreferrer" class="underline hover:text-foreground">{{ $t('make.guide.exportDocs') }}</a>
+        </p>
+      </section>
 
       <p class="text-sm text-muted-foreground">
         {{ $t('make.guide.rest') }}

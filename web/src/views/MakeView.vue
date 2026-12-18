@@ -1283,8 +1283,8 @@ onMounted(async () => {
   window.addEventListener('beforeunload', warn)
   window.addEventListener('message', fromPlayer)
   served(`${BASE}usagi/usagi.wasm`).then(ok => { canPlayHere.value = ok })
-  if (STANDALONE) findTargets()
-  else poll = setInterval(async () => {
+  findTargets()
+  if (!STANDALONE) poll = setInterval(async () => {
     if (document.visibilityState !== 'visible') return
     try {
       status.value = await playing()
@@ -1321,11 +1321,9 @@ onBeforeRouteLeave(mayLeave)
       <button type="button" class="inline-flex cursor-pointer items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground" @click="guide = true"><CircleHelp class="h-4 w-4" />{{ $t('make.guideButton') }}</button>
       <MakeGuide v-if="guide" @close="guide = false" />
       <div class="ml-auto flex flex-wrap items-center gap-2">
-        <template v-if="STANDALONE">
-          <Button variant="outline" :disabled="busy" :title="$t('make.importHint')" @click="importer?.click()"><Upload class="h-4 w-4" />{{ $t('make.import') }}</Button>
-          <Button v-if="games.length" variant="outline" :disabled="busy" :title="$t('make.backupHint')" @click="backUp"><Download class="h-4 w-4" />{{ $t('make.backup') }}</Button>
-          <input ref="importer" type="file" accept=".zip,application/zip" class="hidden" @change="importZip(($event.target as HTMLInputElement).files)" />
-        </template>
+        <Button variant="outline" :disabled="busy" :title="$t('make.importHint')" @click="importer?.click()"><Upload class="h-4 w-4" />{{ $t('make.import') }}</Button>
+        <Button v-if="games.length" variant="outline" :disabled="busy" :title="$t('make.backupHint')" @click="backUp"><Download class="h-4 w-4" />{{ $t('make.backup') }}</Button>
+        <input ref="importer" type="file" accept=".zip,application/zip" class="hidden" @change="importZip(($event.target as HTMLInputElement).files)" />
         <Button @click="naming = ''"><Plus class="h-4 w-4" />{{ $t('make.newGame') }}</Button>
       </div>
     </div>
@@ -1427,7 +1425,7 @@ onBeforeRouteLeave(mayLeave)
             <Button variant="outline" class="!px-2.5" :title="$t('make.redo')" :aria-label="$t('make.redo')" @click="editor?.redo()"><Redo2 class="h-4 w-4" /></Button>
           </template>
           <Button v-if="live" variant="outline" :disabled="busy" @click="stop"><Square class="h-4 w-4" />{{ $t('make.stop') }}</Button>
-          <Dropdown v-if="STANDALONE" :items="exportItems" menu align="right">
+          <Dropdown :items="exportItems" menu align="right">
             <Download class="h-4 w-4" />{{ $t('make.export.button') }}<ChevronDown class="h-4 w-4" />
           </Dropdown>
           <Button v-if="canPlayHere && !STANDALONE" variant="outline" :disabled="busy" :title="$t('make.runHint')" @click="run"><Play class="h-4 w-4" />{{ $t('make.runOnHandheld') }}</Button>
