@@ -197,3 +197,23 @@ fn a_game_with_no_main_lua_is_refused_and_so_is_a_path_out_of_the_games() {
     }
     assert!(a.seated_cart().is_none(), "{:?}", a.phase());
 }
+
+#[test]
+fn a_game_the_page_started_leaves_the_radio_to_gamebit() {
+    use slot::ble::{BleWant, FakeBle};
+    let (_d, mut a, page) = serving(&["Star Catcher"]);
+    let (ble, remote) = FakeBle::new();
+    a.set_ble(Box::new(ble));
+    page.ask("POST", "/api/play/Star%20Catcher");
+    until(&mut a, |a| matches!(a.phase(), Phase::Playing { .. }));
+    for _ in 0..600 {
+        step(&mut a);
+    }
+    assert!(
+        !remote.wants().contains(&BleWant::Listen),
+        "listening for invites shares the Wi-Fi chip the page is talking over: {:?}",
+        remote.wants()
+    );
+    let r = page.ask("GET", "/api/play");
+    assert!(r.contains("\"running\":\"Star Catcher\""), "{r}");
+}

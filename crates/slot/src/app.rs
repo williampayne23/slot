@@ -5265,8 +5265,11 @@ impl App {
         self.invite_faces = Some(faces);
     }
 
+    /// Whether to listen for link invites. Not while Gamebit is open, even under a game its
+    /// page started: Bluetooth shares the Wi-Fi chip, and the page stops getting answers.
     fn listens(&self) -> bool {
         self.ble_warm
+            && self.server.is_none()
             && matches!(self.phase, Phase::Shelf | Phase::Playing { .. })
             && !self.link_active()
             && self.starting.is_none()
