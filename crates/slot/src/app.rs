@@ -11408,7 +11408,8 @@ impl App {
     }
 
     fn wifi_wanted(&self) -> bool {
-        if self.store_seated() {
+        // A game Gamebit's page started is played with the page still talking to slot.
+        if self.store_seated() || (self.server.is_some() && self.server_play) {
             return !self.link_active()
                 && !self.shutting_down()
                 && !self.state.wifi_off

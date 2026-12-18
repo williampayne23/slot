@@ -217,3 +217,16 @@ fn a_game_the_page_started_leaves_the_radio_to_gamebit() {
     let r = page.ask("GET", "/api/play");
     assert!(r.contains("\"running\":\"Star Catcher\""), "{r}");
 }
+
+#[test]
+fn a_game_the_page_started_keeps_wifi_up_for_the_page() {
+    let (_d, mut a, page) = serving(&["Star Catcher"]);
+    assert!(a.wifi_up());
+    page.ask("POST", "/api/play/Star%20Catcher");
+    until(&mut a, |a| matches!(a.phase(), Phase::Playing { .. }));
+    for _ in 0..600 {
+        step(&mut a);
+    }
+    assert!(a.wifi().held, "slot let go of the radio under the page");
+    assert!(a.wifi_up(), "Wi-Fi went down when the game started");
+}
