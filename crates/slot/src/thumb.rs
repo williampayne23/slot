@@ -6,8 +6,14 @@ pub fn png(xrgb8888: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let mut rgb = Vec::with_capacity(n * 3);
-    for px in xrgb8888[..n * 4].chunks_exact(4) {
-        rgb.extend_from_slice(&[px[2], px[1], px[0]]);
+    // A core that draws the whole panel sends three times the size each way: keep every third pixel.
+    let step = if xrgb8888.len() >= n * 4 * 9 { 3 } else { 1 };
+    let wide = GBA_W as usize * step;
+    for y in 0..GBA_H as usize {
+        for x in 0..GBA_W as usize {
+            let at = ((y * step + step / 2) * wide + x * step + step / 2) * 4;
+            rgb.extend_from_slice(&[xrgb8888[at + 2], xrgb8888[at + 1], xrgb8888[at]]);
+        }
     }
 
     let mut out = Vec::new();

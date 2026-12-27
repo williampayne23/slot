@@ -74,7 +74,7 @@ fn tags_are_every_platform() {
         .map(|t| t.as_str().unwrap().to_string())
         .collect();
     tags.sort();
-    assert_eq!(tags, ["GB", "GBA", "GBAV", "GBC", "PICO8", "USAGI"]);
+    assert_eq!(tags, ["GB", "GBA", "GBAV", "GBC", "JS", "PICO8", "USAGI"]);
     server.stop();
 }
 

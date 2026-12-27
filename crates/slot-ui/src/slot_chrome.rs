@@ -191,7 +191,10 @@ impl SlotChrome<'_> {
             }
         });
 
-        if self.cart.platform == slot_store::Platform::Usagi {
+        if matches!(
+            self.cart.platform,
+            slot_store::Platform::Usagi | slot_store::Platform::Js
+        ) {
             // A floppy disk goes in shutter first: it turns over on its way down.
             let half = k * k * (3.0 - 2.0 * k);
             crate::shelf::turn_about(

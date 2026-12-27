@@ -37,6 +37,13 @@ fn root_for(platform: Platform) -> TempDir {
             std::fs::write(dir.join("Game/main.lua"), "function _draw() end\n").unwrap();
             d
         }
+        Platform::Js => {
+            let d = tmp_root_with_carts(&["Zzz"]);
+            let dir = d.path().join("Games").join(Platform::Js.dir_name());
+            std::fs::create_dir_all(dir.join("Game")).unwrap();
+            std::fs::write(dir.join("Game/slot.json"), "{\"scripts\":[]}\n").unwrap();
+            d
+        }
         #[cfg(feature = "nds")]
         Platform::Nds => {
             let d = tmp_root_with_carts(&["Zzz"]);

@@ -4,7 +4,10 @@ use slot_store::Platform;
 #[test]
 fn every_platform_has_a_directory() {
     let names: Vec<&str> = Platform::ALL.iter().map(|p| p.dir_name()).collect();
-    assert_eq!(names, vec!["GBA", "GBAV", "GBC", "GB", "PICO8", "USAGI"]);
+    assert_eq!(
+        names,
+        vec!["GBA", "GBAV", "GBC", "GB", "PICO8", "USAGI", "JS"]
+    );
 }
 
 #[cfg(not(feature = "nds"))]
@@ -18,7 +21,8 @@ fn every_platform_is_a_shelf_of_its_own() {
             Platform::Gbc,
             Platform::Gb,
             Platform::Pico8,
-            Platform::Usagi
+            Platform::Usagi,
+            Platform::Js
         ]
     );
     for (i, p) in Platform::ALL.iter().enumerate() {

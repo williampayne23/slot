@@ -247,7 +247,7 @@ impl GameButton {
         match platform {
             // A Usagi game can read every play button the handheld has: L and R,
             // and X and Y, which reach it as themselves where a Game Boy has turbo.
-            Platform::Gba | Platform::Gbav | Platform::Usagi => &GameButton::ALL,
+            Platform::Gba | Platform::Gbav | Platform::Usagi | Platform::Js => &GameButton::ALL,
             Platform::Gb | Platform::Gbc | Platform::Pico8 => &GameButton::GAME_BOY,
             #[cfg(feature = "nds")]
             Platform::Nds => &GameButton::ALL,

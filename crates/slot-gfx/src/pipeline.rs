@@ -16,6 +16,9 @@ const FULL: [f32; 4] = [0.0, 0.0, OUT_W as f32, OUT_H as f32];
 pub struct GamePass {
     prog: gl::types::GLuint,
     game: [gl::types::GLuint; 2],
+    /// The size of the frames the game sends: a console's own picture, or the whole panel.
+    size: (u32, u32),
+    u_src: gl::types::GLint,
     at: usize,
     held: usize,
     blend: FrameBlend,
@@ -57,15 +60,12 @@ impl GamePass {
             crate::gl::gray_format(),
             Some(&[255]),
         );
-        let (u_rect, u_bright, u_uv, u_mode, u_paper_size, u_pic, u_fbo, u_origin);
+        let (u_rect, u_bright, u_uv, u_mode, u_paper_size, u_pic, u_fbo, u_origin, u_src);
         unsafe {
             gl::UseProgram(prog);
             gl::Uniform1i(crate::gl::uniform_location(prog, "u_game"), 0);
-            gl::Uniform2f(
-                crate::gl::uniform_location(prog, "u_src"),
-                SRC_W as f32,
-                SRC_H as f32,
-            );
+            u_src = crate::gl::uniform_location(prog, "u_src");
+            gl::Uniform2f(u_src, SRC_W as f32, SRC_H as f32);
             gl::Uniform2f(
                 crate::gl::uniform_location(prog, "u_target"),
                 OUT_W as f32,
@@ -84,6 +84,8 @@ impl GamePass {
         Ok(GamePass {
             prog,
             game,
+            size: (SRC_W, SRC_H),
+            u_src,
             at: 0,
             held: 0,
             blend: FrameBlend::Off,
@@ -224,6 +226,14 @@ impl GamePass {
         if xrgb8888.len() < (SRC_W * SRC_H * 4) as usize {
             return;
         }
+        // A game drawn for the whole panel sends frames of the panel's size.
+        let size = match xrgb8888.len() >= (OUT_W * OUT_H * 4) as usize {
+            true => (OUT_W, OUT_H),
+            false => (SRC_W, SRC_H),
+        };
+        if size != self.size {
+            self.resize(size);
+        }
         let last = self.game[self.at];
         self.at = 1 - self.at;
         let game = self.game[self.at];
@@ -236,8 +246,8 @@ impl GamePass {
                 0,
                 0,
                 0,
-                SRC_W as i32,
-                SRC_H as i32,
+                size.0 as i32,
+                size.1 as i32,
                 gl::BGRA,
                 gl::UNSIGNED_BYTE,
                 xrgb8888.as_ptr() as *const std::ffi::c_void,
@@ -250,10 +260,32 @@ impl GamePass {
         }
     }
 
+    fn resize(&mut self, size: (u32, u32)) {
+        unsafe {
+            gl::DeleteTextures(2, self.game.as_ptr());
+        }
+        self.game = [0, 1].map(|_| {
+            crate::gl::texture(
+                size.0,
+                size.1,
+                gl::NEAREST,
+                gl::CLAMP_TO_EDGE,
+                gl::BGRA,
+                None,
+            )
+        });
+        unsafe {
+            gl::UseProgram(self.prog);
+            gl::Uniform2f(self.u_src, size.0 as f32, size.1 as f32);
+        }
+        self.size = size;
+        self.held = 0;
+    }
+
     pub fn draw(&self, quad: &Quad) {
         let src = match self.effect {
             ScreenEffect::Grid if self.layout == FULL => {
-                whole_scale_source(self.src, self.fbo_scale)
+                whole_scale_source(self.src, self.fbo_scale, self.size)
             }
             _ => self.src,
         };
@@ -314,9 +346,9 @@ fn placed_in(frame: (f32, f32, f32, f32), layout: [f32; 4]) -> (f32, f32, f32, f
     (lx + x * sx, ly + y * sy, w * sx, h * sy)
 }
 
-fn whole_scale_source(src: [f32; 4], fbo: [f32; 2]) -> [f32; 4] {
-    let (x, w) = whole_scale(src[0], src[2], SRC_W as f32, OUT_W as f32 * fbo[0]);
-    let (y, h) = whole_scale(src[1], src[3], SRC_H as f32, OUT_H as f32 * fbo[1]);
+fn whole_scale_source(src: [f32; 4], fbo: [f32; 2], size: (u32, u32)) -> [f32; 4] {
+    let (x, w) = whole_scale(src[0], src[2], size.0 as f32, OUT_W as f32 * fbo[0]);
+    let (y, h) = whole_scale(src[1], src[3], size.1 as f32, OUT_H as f32 * fbo[1]);
     [x, y, w, h]
 }
 

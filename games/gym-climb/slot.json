@@ -1,0 +1,1 @@
+{"name":"Gym Climb","scripts":["sim.bundle.js","logic.js","art.js","rom.fb53d527.js","handheld.js"],"roms":["BPE","BPR","BPG","AXV","AXP"],"fonts":{"px":"fonts/Silkscreen-Regular.ttf","pxb":"fonts/Silkscreen-Bold.ttf","sans":"fonts/Inter-Regular.ttf","sansm":"fonts/Inter-SemiBold.ttf","sansb":"fonts/Inter-Bold.ttf"},"update":"https://content.wrayne.com/public/gym-run/"}

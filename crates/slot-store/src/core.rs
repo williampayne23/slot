@@ -13,26 +13,30 @@ pub enum Core {
     Gambatte,
     Fake08,
     Usagi,
+    /// QuickJS, for games written in JavaScript.
+    Jsplay,
     #[cfg(feature = "nds")]
     Dsperate,
 }
 
 impl Core {
     #[cfg(not(feature = "nds"))]
-    pub const ALL: [Core; 5] = [
-        Core::Mgba,
-        Core::Gpsp,
-        Core::Gambatte,
-        Core::Fake08,
-        Core::Usagi,
-    ];
-    #[cfg(feature = "nds")]
     pub const ALL: [Core; 6] = [
         Core::Mgba,
         Core::Gpsp,
         Core::Gambatte,
         Core::Fake08,
         Core::Usagi,
+        Core::Jsplay,
+    ];
+    #[cfg(feature = "nds")]
+    pub const ALL: [Core; 7] = [
+        Core::Mgba,
+        Core::Gpsp,
+        Core::Gambatte,
+        Core::Fake08,
+        Core::Usagi,
+        Core::Jsplay,
         Core::Dsperate,
     ];
 
@@ -43,6 +47,7 @@ impl Core {
             Core::Gambatte => "gambatte",
             Core::Fake08 => "fake08",
             Core::Usagi => "usagi",
+            Core::Jsplay => "jsplay",
             #[cfg(feature = "nds")]
             Core::Dsperate => "dsperate",
         }
@@ -59,6 +64,7 @@ impl Core {
             Core::Gambatte => "Gambatte",
             Core::Fake08 => "FAKE-08",
             Core::Usagi => "Usagi",
+            Core::Jsplay => "QuickJS",
             #[cfg(feature = "nds")]
             Core::Dsperate => "DSperate",
         }
@@ -71,6 +77,7 @@ impl Core {
             "gambatte" => Some(Core::Gambatte),
             "fake08" => Some(Core::Fake08),
             "usagi" => Some(Core::Usagi),
+            "jsplay" => Some(Core::Jsplay),
             #[cfg(feature = "nds")]
             "dsperate" => Some(Core::Dsperate),
             _ => None,
@@ -83,7 +90,8 @@ impl Core {
             _ if platform == Platform::Nds => self == Core::Dsperate,
             _ if platform == Platform::Pico8 => self == Core::Fake08,
             _ if platform == Platform::Usagi => self == Core::Usagi,
-            Core::Fake08 | Core::Usagi => false,
+            _ if platform == Platform::Js => self == Core::Jsplay,
+            Core::Fake08 | Core::Usagi | Core::Jsplay => false,
             Core::Mgba => true,
             Core::Gpsp => platform.hardware() == Platform::Gba,
             Core::Gambatte => matches!(platform, Platform::Gb | Platform::Gbc),
@@ -98,6 +106,7 @@ impl Core {
             Platform::Gb | Platform::Gbc => [Core::Mgba, Core::Gambatte],
             Platform::Pico8 => [Core::Fake08, Core::Fake08],
             Platform::Usagi => [Core::Usagi, Core::Usagi],
+            Platform::Js => [Core::Jsplay, Core::Jsplay],
             #[cfg(feature = "nds")]
             Platform::Nds => [Core::Dsperate, Core::Dsperate],
         }
@@ -123,6 +132,7 @@ pub fn core_for_platform(root: &Path, stem: &str, platform: Platform, gb_core: C
             Platform::Gb | Platform::Gbc if gb_core.runs(platform) => gb_core,
             Platform::Pico8 => Core::Fake08,
             Platform::Usagi => Core::Usagi,
+            Platform::Js => Core::Jsplay,
             #[cfg(feature = "nds")]
             Platform::Nds => Core::Dsperate,
             _ => Core::Mgba,

@@ -58,7 +58,7 @@ fn every_option_slot_sets_is_one_the_core_declares() {
     let mut ran = 0;
     for which in Core::ALL
         .into_iter()
-        .filter(|c| !matches!(c, Core::Fake08 | Core::Usagi))
+        .filter(|c| !matches!(c, Core::Fake08 | Core::Usagi | Core::Jsplay))
     {
         let path = dylib_for(which);
         if !path.exists() {
@@ -359,7 +359,7 @@ fn the_blending_off_slot_sets_is_one_the_core_declares() {
     let _g = common::core_lock();
     for which in Core::ALL
         .into_iter()
-        .filter(|c| !matches!(c, Core::Fake08 | Core::Usagi))
+        .filter(|c| !matches!(c, Core::Fake08 | Core::Usagi | Core::Jsplay))
     {
         let path = dylib_for(which);
         if !path.exists() {

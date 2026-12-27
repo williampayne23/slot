@@ -9,6 +9,7 @@ export const PLATFORM_NAMES: Record<string, string> = {
   GBC: 'Game Boy Color',
   PICO8: 'PICO-8',
   USAGI: 'Usagi',
+  JS: 'JavaScript',
 }
 
 export const HOME_TAGS = ['GB', 'GBC', 'GBA', 'PICO8', 'USAGI'] as const

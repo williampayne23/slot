@@ -179,7 +179,7 @@ pub fn palette_for(
 ) -> Option<GbColors> {
     let game_boy = !matches!(
         platform.hardware(),
-        Platform::Gba | Platform::Pico8 | Platform::Usagi
+        Platform::Gba | Platform::Pico8 | Platform::Usagi | Platform::Js
     );
     (link.is_none() && game_boy && dmg_only(rom)).then_some(chosen)
 }
@@ -212,7 +212,7 @@ pub fn colour_option(
     match which {
         #[cfg(feature = "nds")]
         Core::Dsperate => None,
-        Core::Fake08 | Core::Usagi => None,
+        Core::Fake08 | Core::Usagi | Core::Jsplay => None,
         Core::Mgba => Some((
             "mgba_color_correction",
             if on && platform == Platform::Gb {
@@ -269,13 +269,14 @@ pub fn blending_off(which: Core) -> (&'static str, &'static str) {
         Core::Gambatte => ("gambatte_mix_frames", "disabled"),
         Core::Fake08 => ("fake08_frame_mixing", "disabled"),
         Core::Usagi => ("usagi_frame_mixing", "disabled"),
+        Core::Jsplay => ("jsplay_frame_mixing", "disabled"),
         #[cfg(feature = "nds")]
         Core::Dsperate => ("dsperate_blending", "off"),
     }
 }
 
 pub fn apply_blending_off(core: &mut LibretroCore, which: Core) {
-    if matches!(which, Core::Fake08 | Core::Usagi) {
+    if matches!(which, Core::Fake08 | Core::Usagi | Core::Jsplay) {
         return;
     }
     let (key, value) = blending_off(which);
@@ -321,7 +322,10 @@ pub fn apply_core_options(
     colour: bool,
     palette: Option<GbColors>,
 ) {
-    if !matches!(which, Core::Gambatte | Core::Fake08 | Core::Usagi) {
+    if !matches!(
+        which,
+        Core::Gambatte | Core::Fake08 | Core::Usagi | Core::Jsplay
+    ) {
         core.set_option(&format!("{}_frameskip", which.as_str()), "auto");
     }
     if which == Core::Mgba {

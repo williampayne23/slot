@@ -12,7 +12,8 @@ use crate::ffi::*;
 use crate::link::Link;
 use crate::rumble::Rumble;
 
-const VIDEO_BYTES: usize = (GBA_W * GBA_H * 4) as usize;
+/// The handheld's panel, which a core may draw for whole.
+const PANEL: (u32, u32) = (720, 480);
 
 static LIVE: AtomicBool = AtomicBool::new(false);
 
@@ -24,6 +25,8 @@ enum PixelFormat {
 
 struct Host {
     video: Vec<u8>,
+    /// The size of the picture in `video`: a console's, or the whole panel for a core that draws it.
+    size: (u32, u32),
     format: PixelFormat,
     audio: Vec<i16>,
     inputs: [u16; 2],
@@ -318,16 +321,17 @@ unsafe extern "C" fn video_refresh(
         return;
     }
     with_host(|h| {
-        let cols = width.min(GBA_W) as usize;
-        let rows = height.min(GBA_H) as usize;
-        let ox = (GBA_W as usize - cols) / 2;
-        let oy = (GBA_H as usize - rows) / 2;
-        if cols != GBA_W as usize || rows != GBA_H as usize {
+        let (vw, vh) = (h.size.0 as usize, h.size.1 as usize);
+        let cols = (width as usize).min(vw);
+        let rows = (height as usize).min(vh);
+        let ox = (vw - cols) / 2;
+        let oy = (vh - rows) / 2;
+        if cols != vw || rows != vh {
             h.video.fill(0);
         }
         for y in 0..rows {
             let src = (data as *const u8).add(y * pitch);
-            let row = ((y + oy) * GBA_W as usize + ox) * 4;
+            let row = ((y + oy) * vw + ox) * 4;
             match h.format {
                 PixelFormat::Xrgb8888 => {
                     ptr::copy_nonoverlapping(src, h.video.as_mut_ptr().add(row), cols * 4);
@@ -500,8 +504,17 @@ impl LibretroCore {
         if version != API_VERSION {
             return Err(CoreError::Unsupported(format!("libretro api {version}")));
         }
+        // QuickJS games draw for the whole panel, not a console's picture.
+        let size = match dylib
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("jsplay"))
+        {
+            true => PANEL,
+            false => (GBA_W, GBA_H),
+        };
         let mut host = Box::new(Host {
-            video: vec![0; VIDEO_BYTES],
+            video: vec![0; (size.0 * size.1 * 4) as usize],
+            size,
             format: PixelFormat::Xrgb8888,
             audio: Vec::new(),
             inputs: [0; 2],
@@ -546,9 +559,10 @@ impl LibretroCore {
             starts_on_first_frame: dylib
                 .file_name()
                 .is_some_and(|n| n.to_string_lossy().starts_with("fake08")),
-            takes_xy: dylib
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with("usagi")),
+            takes_xy: dylib.file_name().is_some_and(|n| {
+                let n = n.to_string_lossy();
+                n.starts_with("usagi") || n.starts_with("jsplay")
+            }),
             ran: false,
             _lib: lib,
         })
@@ -721,6 +735,10 @@ impl RetroCore for LibretroCore {
         unsafe { report_audio_status(skip) };
     }
 
+    fn video_size(&self) -> (u32, u32) {
+        self.host.size
+    }
+
     fn video_xrgb8888(&self) -> &[u8] {
         &self.host.video
     }
@@ -832,7 +850,8 @@ mod tests {
 
     fn host_with(options: HashMap<String, CString>, options_dirty: bool) -> Box<Host> {
         Box::new(Host {
-            video: vec![0; VIDEO_BYTES],
+            video: vec![0; (GBA_W * GBA_H * 4) as usize],
+            size: (GBA_W, GBA_H),
             format: PixelFormat::Xrgb8888,
             audio: Vec::new(),
             inputs: [0; 2],

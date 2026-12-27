@@ -540,6 +540,32 @@ tasks:
       - file vendor/usagi_libretro.so | grep -q aarch64
       - 'echo "built vendor/usagi_libretro.so"'
 
+  core:jsplay:
+    desc: Build the aarch64 linux jsplay (JavaScript games) core, which is this workspace's slot-js crate
+    cmds:
+      - task: device:sh
+        vars:
+          CMD: cargo build --profile device --target-dir target-device -p slot-js
+      - mkdir -p vendor
+      - cp target-device/device/libjsplay_libretro.so vendor/jsplay_libretro.so
+      - file vendor/jsplay_libretro.so | grep -q aarch64
+      - 'echo "built vendor/jsplay_libretro.so"'
+
+  game:gymclimb:
+    desc: >-
+      Fetch the Gym Climb site files slot ships, at the versions pinned in games/gym-climb/site.sha256,
+      into vendor/gym-climb. The handheld screens, fonts and slot.json beside the pins complete the game
+    status:
+      - cd vendor/gym-climb && shasum -a 256 -c ../../games/gym-climb/site.sha256
+    cmds:
+      - |
+        set -euo pipefail
+        mkdir -p vendor/gym-climb
+        for f in $(awk '{print $2}' games/gym-climb/site.sha256); do
+          curl -fsSL -o "vendor/gym-climb/$f" "https://content.wrayne.com/public/gym-run/$f"
+        done
+        cd vendor/gym-climb && shasum -a 256 -c ../../games/gym-climb/site.sha256
+
   core:gambatte:update:
     desc: Refetch Gambatte's source archive and rebuild the core from it, even if the set is current
     cmds:
@@ -700,7 +726,7 @@ tasks:
 
   dist:device:
     desc: Build the SD2 tree for an H700 device, OUT defaults to ./dist-device
-    deps: [ core:device, core:gpsp, core:gambatte, core:fake08, core:usagi, fsck:exfat, build:device, web ]
+    deps: [ core:device, core:gpsp, core:gambatte, core:fake08, core:usagi, core:jsplay, game:gymclimb, fsck:exfat, build:device, web ]
     vars:
       OUT: '{{.OUT | default "dist-device"}}'
     cmds:
@@ -722,6 +748,15 @@ tasks:
       - cp vendor/fake08_libretro.so {{.OUT}}/System/
       - file vendor/usagi_libretro.so | grep -q aarch64
       - cp vendor/usagi_libretro.so {{.OUT}}/System/
+      - file vendor/jsplay_libretro.so | grep -q aarch64
+      - cp vendor/jsplay_libretro.so {{.OUT}}/System/
+      - |
+        set -euo pipefail
+        game="{{.OUT}}/System/Games/JS/Gym Climb"
+        mkdir -p "$game"
+        cp -R games/gym-climb/slot.json games/gym-climb/handheld.js games/gym-climb/fonts "$game/"
+        for f in $(awk '{print $2}' games/gym-climb/site.sha256); do cp "vendor/gym-climb/$f" "$game/"; done
+        find "$game" -type f | LC_ALL=C sort | xargs -I{} shasum -a 256 "{}" | awk '{print $1}' | shasum -a 256 | cut -d' ' -f1 > "$game/bundled.stamp"
       - cp vendor/fsck.exfat {{.OUT}}/System/
       - cp -r licenses {{.OUT}}/System/licenses
       - cp vendor/fake08_libretro.so.license {{.OUT}}/System/licenses/fake08-LICENSE.md

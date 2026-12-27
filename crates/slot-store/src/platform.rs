@@ -10,22 +10,25 @@ pub enum Platform {
     Pico8,
     /// Games written in Lua for the Usagi engine: a folder with a `main.lua`.
     Usagi,
+    /// Games written in JavaScript, run with no browser: a folder with a `slot.json`.
+    Js,
     #[cfg(feature = "nds")]
     Nds,
 }
 
 impl Platform {
     #[cfg(not(feature = "nds"))]
-    pub const ALL: [Platform; 6] = [
+    pub const ALL: [Platform; 7] = [
         Platform::Gba,
         Platform::Gbav,
         Platform::Gbc,
         Platform::Gb,
         Platform::Pico8,
         Platform::Usagi,
+        Platform::Js,
     ];
     #[cfg(feature = "nds")]
-    pub const ALL: [Platform; 7] = [
+    pub const ALL: [Platform; 8] = [
         Platform::Nds,
         Platform::Gba,
         Platform::Gbav,
@@ -33,6 +36,7 @@ impl Platform {
         Platform::Gb,
         Platform::Pico8,
         Platform::Usagi,
+        Platform::Js,
     ];
 
     pub fn name(self) -> &'static str {
@@ -43,6 +47,7 @@ impl Platform {
             Platform::Gbav => "Game Boy Advance Video",
             Platform::Pico8 => "PICO-8",
             Platform::Usagi => "Usagi",
+            Platform::Js => "JavaScript",
             #[cfg(feature = "nds")]
             Platform::Nds => "Nintendo DS",
         }
@@ -56,6 +61,7 @@ impl Platform {
             Platform::Gbav => "GBAV",
             Platform::Pico8 => "PICO8",
             Platform::Usagi => "USAGI",
+            Platform::Js => "JS",
             #[cfg(feature = "nds")]
             Platform::Nds => "NDS",
         }
@@ -74,6 +80,7 @@ impl Platform {
             Platform::Gb | Platform::Gbc => &["gb", "gbc"],
             Platform::Pico8 => &["p8", "png"],
             Platform::Usagi => &["usagi"],
+            Platform::Js => &["jsgame"],
             #[cfg(feature = "nds")]
             Platform::Nds => &["nds"],
         }
@@ -84,7 +91,7 @@ impl Platform {
             Platform::Gba | Platform::Gbav => (240, 160),
             Platform::Gb | Platform::Gbc => (160, 144),
             Platform::Pico8 => (128, 128),
-            Platform::Usagi => (240, 160),
+            Platform::Usagi | Platform::Js => (240, 160),
             #[cfg(feature = "nds")]
             Platform::Nds => (256, 192),
         }
@@ -109,10 +116,17 @@ impl Platform {
 
     /// The file a game kept as a folder is started from, if `dir` is one.
     pub fn folder_game(self, dir: &Path) -> Option<std::path::PathBuf> {
-        let main = dir.join(USAGI_MAIN);
-        (self == Platform::Usagi && main.is_file()).then_some(main)
+        let main = dir.join(match self {
+            Platform::Usagi => USAGI_MAIN,
+            Platform::Js => JS_MAIN,
+            _ => return None,
+        });
+        main.is_file().then_some(main)
     }
 }
 
 /// The script an Usagi game's folder is started from.
 pub const USAGI_MAIN: &str = "main.lua";
+
+/// The file a JavaScript game's folder is started from: it names the scripts to run.
+pub const JS_MAIN: &str = "slot.json";

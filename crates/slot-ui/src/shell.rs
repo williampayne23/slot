@@ -110,7 +110,7 @@ pub fn shell_for(cart: &Cart) -> Shell {
         Platform::Nds => gba_shell_for(""),
         Platform::Gb | Platform::Gbc => gb_shell_for(&cart.rom),
         Platform::Pico8 => PICO8_SHELL,
-        Platform::Usagi => disk_shell(&cart.stem),
+        Platform::Usagi | Platform::Js => disk_shell(&cart.stem),
     }
 }
 
@@ -128,7 +128,7 @@ pub fn indexed_shell(cart: &Cart) -> Option<Shell> {
         Platform::Gb | Platform::Gbc => slot_store::header_index::peek_gb_header(&cart.rom)
             .map(|h| gb_shell_from(h.as_ref(), &cart.rom)),
         Platform::Pico8 => Some(PICO8_SHELL),
-        Platform::Usagi => Some(disk_shell(&cart.stem)),
+        Platform::Usagi | Platform::Js => Some(disk_shell(&cart.stem)),
     }
 }
 

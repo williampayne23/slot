@@ -86,6 +86,60 @@ pub fn ensure(root: &Path) {
         eprintln!("slot: config: {e}");
     }
     crate::cart_store::ensure_cart(root);
+    install_bundled(root);
+}
+
+/// Where a release carries the games slot comes with, laid out as `Games` is.
+pub const BUNDLED: &str = "System/Games";
+
+/// Names what a bundled game's folder held when it was last put on the card.
+pub const BUNDLED_STAMP: &str = "bundled.stamp";
+
+/// Puts the games slot comes with on the card. An update only replaces `System`, so they ride
+/// there and are copied out when the copy on the card did not come from this release. Saves
+/// live elsewhere and are left alone.
+pub fn install_bundled(root: &Path) {
+    let Ok(platforms) = std::fs::read_dir(root.join(BUNDLED)) else {
+        return;
+    };
+    for platform in platforms.flatten() {
+        let Ok(games) = std::fs::read_dir(platform.path()) else {
+            continue;
+        };
+        for game in games.flatten() {
+            let from = game.path();
+            let Ok(stamp) = std::fs::read(from.join(BUNDLED_STAMP)) else {
+                continue;
+            };
+            let to = root
+                .join("Games")
+                .join(platform.file_name())
+                .join(game.file_name());
+            if std::fs::read(to.join(BUNDLED_STAMP)).is_ok_and(|have| have == stamp) {
+                continue;
+            }
+            if let Err(e) = copy_tree(&from, &to, Path::new(BUNDLED_STAMP)) {
+                eprintln!("slot: bundled game {}: {e}", to.display());
+                continue;
+            }
+            // The stamp goes last, so a copy cut short is made again.
+            let _ = slot_store::atomic_write(&to.join(BUNDLED_STAMP), &stamp);
+        }
+    }
+}
+
+fn copy_tree(from: &Path, to: &Path, skip: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let (src, dst) = (entry.path(), to.join(entry.file_name()));
+        if entry.file_type()?.is_dir() {
+            copy_tree(&src, &dst, Path::new(""))?;
+        } else if Path::new(&entry.file_name()) != skip {
+            std::fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn move_label_cache(root: &Path) {

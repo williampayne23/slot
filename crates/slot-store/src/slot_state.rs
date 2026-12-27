@@ -257,7 +257,7 @@ impl Blending {
     pub fn choices(core: Core) -> &'static [Blending] {
         match core {
             Core::Mgba | Core::Gpsp | Core::Gambatte => &Blending::ALL,
-            Core::Fake08 | Core::Usagi => &[Blending::Off],
+            Core::Fake08 | Core::Usagi | Core::Jsplay => &[Blending::Off],
             #[cfg(feature = "nds")]
             Core::Dsperate => &[Blending::Off],
         }
