@@ -59,7 +59,7 @@ fn a_run_starts_shops_and_fights() {
     assert_eq!(
         game.eval("JSON.parse(localStorage.getItem('gymclimb_prefs')).gymName")
             .unwrap(),
-        "\"AH\""
+        "\"AO\""
     );
     for _ in 0..9 {
         tap(&mut game, DOWN);

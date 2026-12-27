@@ -5,7 +5,7 @@
 (function () {
 'use strict';
 const BTN = { B: 1, Y: 2, SELECT: 4, START: 8, UP: 16, DOWN: 32, LEFT: 64, RIGHT: 128, A: 256, X: 512, L: 1024, R: 2048 };
-const PW = 440, SW = 280, SCREEN_H = 480;
+const K = 1.5, PW = 480, SW = 400, SCREEN_H = 320, BAR = 50;
 const C = { bg: 0x14182b, panel: 0x1f2540, panel2: 0x1a1f37, deep: 0x0e1120, line: 0x4a5280, text: 0xf3ecd8, dim: 0xa9b0cc, soft: 0xd5d9ea, gold: 0xf2b84b, good: 0x4fc3b0, bad: 0xff8f7a, ink: 0x14182b, cream: 0xf4f1e4, navy: 0x1d2340, slate: 0x4c537a, black: 0x0b0e1a, rust: 0xb5412c, shade: 0x9c6f1f };
 const TCH = { Normal: '#c9c6b5', Fire: '#f07a52', Water: '#6aa6ea', Electric: '#ecc93f', Grass: '#74c46e', Ice: '#8ad4e8', Fighting: '#cf8f6f', Poison: '#b98fdb', Ground: '#d9b36c', Flying: '#a9c0f5', Psychic: '#ef8cb3', Bug: '#b3c94a', Rock: '#c2a878', Ghost: '#a895c9', Dragon: '#9b8cf5', Dark: '#a39a96', Steel: '#b2bbc9' };
 const hexn = h => parseInt(h.slice(1), 16);
@@ -20,13 +20,16 @@ if (!globalThis.document) globalThis.document = { createElement: () => ({ width:
 
 // ---------- drawing ----------
 let OX = 0, OY = 0, Z = null;
-const rect = (x, y, w, h, c, r, a) => slot.rect(OX + x, OY + y, w, h, c, r || 0, a === undefined ? 1 : a);
-const stroke = (x, y, w, h, c, r, t) => slot.stroke(OX + x, OY + y, w, h, c, r || 0, t || 1);
+const sc = v => Math.round(v * K);
+const rect = (x, y, w, h, c, r, a) => { const x0 = sc(OX + x), y0 = sc(OY + y); slot.rect(x0, y0, sc(OX + x + w) - x0, sc(OY + y + h) - y0, c, sc(r || 0), a === undefined ? 1 : a); };
+const stroke = (x, y, w, h, c, r, t) => { const x0 = sc(OX + x), y0 = sc(OY + y); slot.stroke(x0, y0, sc(OX + x + w) - x0, sc(OY + y + h) - y0, c, sc(r || 0), Math.max(1, sc(t || 1))); };
+const clipTo = (x, y, w, h) => slot.clip(sc(x), sc(y), sc(x + w) - sc(x), sc(y + h) - sc(y));
+const img = (buf, w, h, x, y, size, flip) => slot.blit(buf, w, h, sc(OX + x), sc(OY + y), (flip ? -1 : 1) * sc(size), sc(size));
 const SUBS = { px: [['…', '...'], ['½', '1/2'], ['✦ ', ''], ['✦', ''], ['→', '>'], ['×', 'x'], ['★ ', '']], sans: [['→', '›'], ['✦ ', ''], ['✦', ''], ['★ ', '']] };
 const clean = (s, f) => { s = String(s); if (!/[…½✦→×★]/.test(s)) return s; for (const p of SUBS[f.slice(0, 2) === 'px' ? 'px' : 'sans']) s = s.split(p[0]).join(p[1]); return s; };
 const widths = new Map();
-function tw(s, f, z, sp) { const k = f + z + '|' + (sp || 0) + '|' + s; let w = widths.get(k); if (w === undefined) { w = slot.textWidth(clean(s, f), f, z, sp || 0); widths.set(k, w); } return w; }
-const text = (s, x, y, c, f, z, sp) => slot.text(clean(s, f), OX + x, OY + y, c, f, z, sp || 0);
+function tw(s, f, z, sp) { const k = f + z + '|' + (sp || 0) + '|' + s; let w = widths.get(k); if (w === undefined) { w = slot.textWidth(clean(s, f), f, sc(z), (sp || 0) * K) / K; widths.set(k, w); } return w; }
+const text = (s, x, y, c, f, z, sp) => slot.text(clean(s, f), sc(OX + x), sc(OY + y), c, f, sc(z), (sp || 0) * K) / K;
 const textR = (s, xr, y, c, f, z, sp) => text(s, xr - tw(String(s), f, z, sp), y, c, f, z, sp);
 const textC = (s, xc, y, c, f, z, sp) => text(s, xc - tw(String(s), f, z, sp) / 2, y, c, f, z, sp);
 // Silkscreen, as the page's .px: capitals, slightly spaced.
@@ -52,7 +55,7 @@ function para(s, x, y, w, c, f, z, max) {
   return lines.length * lh;
 }
 const paraH = (s, w, f, z, max) => Math.min(max || 99, wrap(s, w, f, z).length) * Math.round(z * 1.38);
-const seen = (y, h) => { const sy = OY + y; return sy + h > Z.top && sy < Z.top + Z.h; };
+const seen = (y, h) => { const sy = OY + y; return sy + h > Z.top && sy < Z.top + Z.viewH; };
 function shadowBox(x, y, w, h, fill, r, edge, t, sx, sy) { rect(x + sx, y + sy, w, h, C.black, r); rect(x, y, w, h, edge, r); rect(x + t, y + t, w - 2 * t, h - 2 * t, fill, Math.max(0, r - t)); }
 function dotted(x, y, w, c) { for (let i = 0; i < w; i += 4) rect(x + i, y, 2, 2, c); }
 function ring(x, y, w, h, r) { stroke(x - 3, y - 3, w + 6, h + 6, C.gold, (r || 0) + 3, 3); }
@@ -62,20 +65,20 @@ function chips(types, x, y, small) { let at = x; (types || []).forEach(t => { at
 // ---------- art ----------
 const pics = {};
 function romPixels(id, kind, shiny) { const key = id + '|' + kind + (shiny ? '|s' : ''); if (!(key in pics)) { const p = Rom.loaded ? Rom.pixels(id, kind, !!shiny) : null; pics[key] = p ? { w: p.w, h: p.h, buf: p.data.buffer } : null; } return pics[key]; }
-const blitc = (c, x, y, size, flip) => { if (c && c.px) slot.blit(c.px.buffer, c.width, c.height, OX + x, OY + y, flip ? -size : size, size); };
+const blitc = (c, x, y, size, flip) => { if (c && c.px) img(c.px.buffer, c.width, c.height, x, y, size, flip); };
 function icon(name, colour, x, y, size) { blitc(Art.iconCanvas(name, colour), x, y, size || 32); }
 // A creature: its sprite from the cartridge, or the page's tinted placeholder.
 function mon(id, kind, shiny, x, y, size) {
   const want = kind === 'back' ? 'back' : size <= 32 ? 'icon' : 'front', p = romPixels(id, want, shiny);
-  if (p) { slot.blit(p.buf, p.w, p.h, OX + x, OY + y, size, size); return; }
+  if (p) { img(p.buf, p.w, p.h, x, y, size); return; }
   const s = G.sp(id); blitc(Art.blobCanvas(TCH[s.types[0]] || '#cccccc', s.types[1] ? TCH[s.types[1]] : '', kind === 'back'), x, y, size);
 }
-function egg(x, y, size) { const p = romPixels('egg', 'icon'); if (p) slot.blit(p.buf, p.w, p.h, OX + x, OY + y, size, size); else icon('egg', '#f3e3b0', x, y, size); }
+function egg(x, y, size) { const p = romPixels('egg', 'icon'); if (p) img(p.buf, p.w, p.h, x, y, size); else icon('egg', '#f3e3b0', x, y, size); }
 function trainer(i, x, y, size) {
   const n = Rom.loaded ? Rom.trainerCount() : 0, key = 'trainer|' + i;
   if (n && !(key in pics)) { const p = Rom.trainerPixels(i % n); pics[key] = p ? { w: p.w, h: p.h, buf: p.data.buffer } : null; }
   const p = n ? pics[key] : null;
-  if (p) slot.blit(p.buf, p.w, p.h, OX + x, OY + y, size, size); else blitc(Art.trainerCanvas(), x, y, size);
+  if (p) img(p.buf, p.w, p.h, x, y, size); else blitc(Art.trainerCanvas(), x, y, size);
 }
 
 // ---------- words, as ui.js has them ----------
@@ -134,7 +137,7 @@ const shut = () => { ui.sheet = null; side.focus = null; side.scroll = 0; ui.dir
 const rootName = () => (!G.S ? 'title' : G.S.screen);
 function move(z, dx, dy) {
   const f = z.hots.find(h => h.id === z.focus);
-  if (!f) { if (z.hots.length) z.focus = z.hots[0].id; return; }
+  if (!f) { if (z.hots.length) { z.focus = z.hots[0].id; z.snap = true; } else if (dy) z.scroll += dy * 60; return; }
   const cx = f.x + f.w / 2, cy = f.y + f.h / 2; let best = null, score = 1e9;
   for (const h of z.hots) {
     if (h === f) continue;
@@ -144,15 +147,26 @@ function move(z, dx, dy) {
     const off = dx ? Math.abs(hy - cy) : Math.abs(hx - cx), s = along + gap * 4 + off * 0.3;
     if (s < score) { score = s; best = h; }
   }
-  if (best) z.focus = best.id; else if (dy) z.scroll += dy * 60;
+  if (best && dy && !best.fixed && !f.fixed) {
+    const far = dy > 0 ? best.y - (z.scroll + z.viewH) : z.scroll - (best.y + best.h);
+    if (far > 30) { z.scroll += dy * 80; z.snap = false; return; }
+  }
+  if (best) { z.focus = best.id; z.snap = true; if (best.fixed) z.scroll = 1e9; } else if (dy) { z.scroll += dy * 60; z.snap = false; }
+}
+// A screenful up or down, with the cursor on the first thing in the new view.
+function turnPage(z, dir) {
+  const s = Math.max(0, Math.min(Math.max(0, z.contentH - z.viewH), z.scroll + dir * (z.viewH - 60)));
+  z.scroll = s; z.snap = false;
+  const inView = z.hots.filter(h => !h.fixed && h.y >= s && h.y + h.h <= s + z.viewH);
+  if (inView.length) z.focus = inView[0].id;
 }
 // Keeps the cursor on something, and that something on the screen. True when it had to change.
 function settle(z, viewH) {
   let changed = false;
-  if (z.hots.length && !z.hots.some(h => h.id === z.focus)) { z.focus = z.hots[0].id; changed = true; }
+  if (z.hots.length && !z.hots.some(h => h.id === z.focus)) { z.focus = z.hots[0].id; changed = true; z.snap = true; }
   const max = Math.max(0, z.contentH - viewH); let s = z.scroll;
   const f = z.active ? z.hots.find(h => h.id === z.focus) : null;
-  if (f && !f.fixed) {
+  if (f && !f.fixed && z.snap !== false) {
     if (f === z.hots[0] && f.y < viewH - f.h - 12) s = Math.min(s, 0);
     if (f.y - 14 < s) s = f.y - 14;
     if (f.y + f.h + 14 > s + viewH) s = f.y + f.h + 14 - viewH;
@@ -165,10 +179,10 @@ function settle(z, viewH) {
 // ---------- shared pieces ----------
 // The page's big gold button, fixed at the foot of the page.
 function keyBar(id, label, act, off) {
-  rect(0, SCREEN_H - 72, PW, 72, C.bg); rect(0, SCREEN_H - 72, PW, 1, 0x262c4a);
-  const x = 16, y = SCREEN_H - 62, w = PW - 32, h = 46, on = hot(id, x, 100000, w, h, act, { fixed: true });
+  rect(0, SCREEN_H - BAR, PW, BAR, C.bg); rect(0, SCREEN_H - BAR, PW, 1, 0x262c4a);
+  const x = 16, y = SCREEN_H - 43, w = PW - 32, h = 34, on = hot(id, x, 100000, w, h, act, { fixed: true });
   rect(x, y + 5, w, h, C.shade, 12); rect(x, y, w, h, C.ink, 12); rect(x + 2, y + 2, w - 4, h - 4, C.gold, 10, off ? 0.45 : 1);
-  pxC(label, x + w / 2, y + 13, C.ink, 16, true);
+  pxC(label, x + w / 2, y + 8, C.ink, 15, true);
   if (on) stroke(x - 3, y - 3, w + 6, h + 11, C.text, 15, 3);
 }
 // A button in the page's styles: plain, gold (outlined), danger, primary, cream, navy.
@@ -296,7 +310,7 @@ function titlePage() {
     shutKits.forEach((id, i) => {
       const fx2 = x + 10 + i * (fw2 + 6);
       rect(fx2, cy, fw2, 64, C.ink, 8); rect(fx2 + 2, cy + 2, fw2 - 4, 60, 0x27305d, 6);
-      if (seen(cy, 64)) { slot.clip(OX + fx2 + 2, Math.max(Z.top, OY + cy + 2), fw2 - 4, Math.max(0, Math.min(60, Z.top + Z.viewH - (OY + cy + 2)))); for (let d = -64; d < fw2; d += 12) for (let j = 0; j < 60; j += 2) rect(fx2 + 2 + d + j, cy + 2 + j, 6, 2, 0x303a6c); slot.clip(Z.x, Z.top, Z.w, Z.viewH); }
+      if (seen(cy, 64)) { clipTo(OX + fx2 + 2, Math.max(Z.top, OY + cy + 2), fw2 - 4, Math.max(0, Math.min(60, Z.top + Z.viewH - (OY + cy + 2)))); for (let d = -64; d < fw2; d += 12) for (let j = 0; j < 60; j += 2) rect(fx2 + 2 + d + j, cy + 2 + j, 6, 2, 0x303a6c); clipTo(Z.x, Z.top, Z.w, Z.viewH); }
       icon('lock', '#9aa0bd', fx2 + fw2 / 2 - 8, cy + 8, 16);
       pxC(fitpx(G.STARTERS[id].name, fw2 - 6, 8), fx2 + fw2 / 2, cy + 30, C.soft, 8); pxC('Win ' + G.STARTERS[id].unlock, fx2 + fw2 / 2, cy + 42, C.soft, 8);
     });
@@ -326,25 +340,15 @@ function titlePage() {
   const romText = Rom.loaded ? 'Art read from your own cartridge: ' + ((Rom.info && Rom.info.title) || 'Game Boy Advance') + '.' : 'Placeholder art. Put your own Emerald in Games/GBA on the card to use its sprites.';
   const rh = paraH(romText, w - 20, 'sans', 12) + 16;
   rect(x, y, w, rh, C.line, 10); rect(x + 1, y + 1, w - 2, rh - 2, C.panel2, 9); para(romText, x + 10, y + 8, w - 20, C.soft, 'sans', 12);
-  return y + rh + 16;
+  y += rh + 10;
+  button('help', 'How it works', x, y, 130, 32, 'plain', null, { sheet: { kind: 'help' } });
+  return y + 46;
 }
 function titleBar() { keyBar('start', 'Start run', beginRun); }
 function beginRun() {
   if (!G.unlocked(ui.starter)) ui.starter = 'tidewater';
   G.startRun(ui.starter, ui.mode, ui.gens, ui.gymType, rolled(ui.starter)); ui.rolls = {};
   sync(); open({ kind: 'sigpick', first: true });
-}
-function titleAside() {
-  let y = sheetTitle('How it works');
-  y += para('Buy team members, evolutions, moves and items in the shop, then lock your team. Only then do three challengers show up: let one in and fight. Everyone heals between battles. Every fourth battle is a League inspection with a twist, announced ahead.', 12, y, 256, C.soft, 'sans', 12) + 10;
-  y += para(G.START_BADGES > 1 ? 'You have ' + G.START_BADGES + ' badges: a challenger who beats you takes one, and the gym closes when the last is gone.' : 'Your gym has one badge: a challenger who beats you takes it, and the gym closes.', 12, y, 256, C.soft, 'sans', 12) + 10;
-  y += para('Wins build hype, which raises your gym\'s rank and opens ticket sales, legendaries and a bigger shop.', 12, y, 256, C.soft, 'sans', 12) + 16;
-  return legend(y, [['D-pad', 'move'], ['A', 'choose'], ['B', 'back'], ['Start', 'start run'], ['L / R', 'page up and down']]);
-}
-function legend(y, rows) {
-  rect(12, y, 256, rows.length * 20 + 14, C.panel2, 10);
-  rows.forEach((r, i) => { px(r[0], 22, y + 10 + i * 20, C.gold, 10); text(r[1], 110, y + 8 + i * 20, C.soft, 'sans', 12); });
-  return y + rows.length * 20 + 24;
 }
 
 // ---------- shop ----------
@@ -492,104 +496,88 @@ function runTurn(choice) {
 const hpColour = f => (f > 0.5 ? 0x3fae7c : f > 0.2 ? 0xe0a52e : 0xd9573f);
 const boostText = b => Object.keys(b || {}).filter(k => b[k]).map(k => ({ atk: 'Atk', def: 'Def', spa: 'SpA', spd: 'SpD', spe: 'Spe', accuracy: 'Acc', evasion: 'Eva' }[k]) + (b[k] > 0 ? '+' : '') + b[k]).join(' ');
 function hpBox(p, x, y, w, mine, dots) {
-  const f = Math.max(0, Math.min(1, p.cur / p.max)), h = 80;
-  rect(x + 3, y + 3, w, h, C.black, 12, 0.55); rect(x, y, w, h, C.ink, 12); rect(x + 2, y + 2, w - 4, h - 4, C.cream, 10);
-  let nx = x + 11; if (!mine) nx += px('Foe', nx, y + 9, C.rust, 13) + 6;
-  text(fitpx(p.name, x + w - 60 - nx, 13), nx, y + 9, C.navy, 'px', 13); pxR('Lv' + p.level, x + w - 11, y + 10, C.slate, 12);
-  rect(x + 11, y + 29, 22, 13, 0xe0942e, 4); px('HP', x + 15, y + 31, 0xffffff, 10);
-  rect(x + 39, y + 30, w - 50, 11, C.navy, 5); if (f > 0) rect(x + 41, y + 32, Math.max(5, (w - 54) * f), 7, hpColour(f), 3);
-  dots.forEach((d, i) => { const dx = x + 11 + i * 12; if (d === 'off') stroke(dx, y + 47, 9, 9, 0x9aa0bd, 3, 2); else rect(dx, y + 47, 9, 9, d === 'act' ? C.rust : C.navy, 3); });
-  pxR(mine ? Math.round(p.cur) + '/' + p.max : Math.ceil(f * 100) + '%', x + w - 11, y + 45, C.slate, 12);
-  let cx = x + 11 + chips(p.types, x + 11, y + 60, true);
-  if (p.status) { const sw2 = tw(p.status.toUpperCase(), 'sansb', 10) + 10; rect(cx, y + 60, sw2, 15, C.bad, 4); text(p.status.toUpperCase(), cx + 5, y + 61, C.ink, 'sansb', 10); cx += sw2 + 4; }
-  const bt = boostText(p.boosts); if (bt) text(fit(bt, x + w - 8 - cx, 'sansm', 10), cx, y + 61, C.slate, 'sansm', 10);
+  // The bar drains or fills towards the real value over about half a second
+  // instead of jumping; a different creature in the slot starts at its own.
+  const an = ui.hpAnim || (ui.hpAnim = {}), k = mine ? 'me' : 'foe', key = p.id + '|' + p.name + '|' + p.max;
+  let st = an[k]; if (!st || st.key !== key) st = an[k] = { key, val: p.cur };
+  if (st.val !== p.cur) { const d = p.max / 30; st.val = st.val < p.cur ? Math.min(p.cur, st.val + d) : Math.max(p.cur, st.val - d); ui.dirty = true; }
+  const shown = st.val, f = Math.max(0, Math.min(1, shown / p.max)), h = 84;
+  rect(x + 3, y + 3, w, h, C.black, 10, 0.55); rect(x, y, w, h, C.ink, 10); rect(x + 2, y + 2, w - 4, h - 4, C.cream, 8);
+  let nx = x + 10; if (!mine) nx += px('Foe', nx, y + 9, C.rust, 12) + 6;
+  text(fitpx(p.name, x + w - 54 - nx, 12), nx, y + 9, C.navy, 'px', 12); pxR('Lv' + p.level, x + w - 10, y + 10, C.slate, 11);
+  rect(x + 10, y + 28, 26, 14, 0xe0942e, 4); px('HP', x + 15, y + 30, 0xffffff, 9);
+  rect(x + 41, y + 29, w - 51, 12, C.navy, 6); if (f > 0) rect(x + 43, y + 31, Math.max(6, (w - 55) * f), 8, hpColour(f), 4);
+  dots.forEach((d, i) => { const dx = x + 10 + i * 11; if (d === 'off') stroke(dx, y + 48, 8, 8, 0x9aa0bd, 3, 2); else rect(dx, y + 48, 8, 8, d === 'act' ? C.rust : C.navy, 3); });
+  pxR(mine ? Math.round(shown) + '/' + p.max : Math.ceil(f * 100) + '%', x + w - 10, y + 47, C.slate, 11);
+  let cx = x + 10 + chips(p.types, x + 10, y + 63, true);
+  if (p.status) { const sw2 = tw(p.status.toUpperCase(), 'sansb', 10) + 10; rect(cx, y + 63, sw2, 15, C.bad, 4); text(p.status.toUpperCase(), cx + 5, y + 64, C.ink, 'sansb', 10); cx += sw2 + 4; }
+  const bt = boostText(p.boosts); if (bt) text(fit(bt, x + w - 8 - cx, 'sansm', 10), cx, y + 64, C.slate, 'sansm', 10);
 }
 function battlePage() {
   const B = G.B, v = G.playerView(), ch = B.ch, pl = ui.play;
   const me = pl ? pl.d.me : fromView(v.me), foe = pl ? pl.d.foe : fromView(v.foe);
   const weather = { sandstorm: 'Sandstorm', raindance: 'Rain', sunnyday: 'Harsh sun', hail: 'Hail' }[v.weather] || '';
-  const tag = 'Battle ' + (G.S.battleNum - (v.done && !G.S.over ? 1 : 0)) + ' · ' + ch.name + (ch.boss ? ' · inspection' : ch.rival ? ' · rival' : ''), tl = fitpx(tag, 280, 12), tagW = tw(tl, 'px', 12) + 22;
-  stroke(12, 8, tagW, 28, C.text, 8, 2); text(tl, 23, 15, C.text, 'px', 12);
-  pxR('Turn ' + v.turn + (weather ? ' · ' + weather : ''), PW - 14, 16, C.dim, 11);
-  // The console: the scene, then the cream panels.
-  const cx = 8, cw = PW - 16, sy = 42, sh = 200;
-  rect(cx, sy, cw, SCREEN_H - sy - 6, C.black, 18);
+  const tag = 'Battle ' + (G.S.battleNum - (v.done && !G.S.over ? 1 : 0)) + ' · ' + ch.name + (ch.boss ? ' · inspection' : ch.rival ? ' · rival' : ''), tl = fitpx(tag, 300, 11), tagW = tw(tl, 'px', 11) + 18;
+  stroke(8, 5, tagW, 22, C.text, 7, 2); text(tl, 17, 10, C.text, 'px', 11);
+  pxR('Turn ' + v.turn + (weather ? ' · ' + weather : ''), PW - 10, 11, C.dim, 10);
+  // The console: the scene, and under it the cream panels.
+  const cx = 6, cw = PW - 12, sy = 31, sh = 184, MS = 256 / 3;
+  rect(cx, sy, cw, SCREEN_H - sy - 4, C.black, 14);
   const sky = { sandstorm: [0x6b5a45, 0xf2b84b, 0x8a7350], raindance: [0x1c2547, 0x6aa6ea, 0x2b3a68], sunnyday: [0x5a4a6e, 0xf2b84b, 0x7a5d6a], hail: [0x33466e, 0x8ad4e8, 0x5a7396] }[v.weather] || [0x27305d, 0xf2b84b, 0x3b477a];
   const split = Math.round(sh * 0.56);
-  rect(cx + 2, sy + 2, cw - 4, sh, sky[0], 14); rect(cx + 2, sy + split, cw - 4, sh - split + 2, sky[2]); rect(cx + 2, sy + split, cw - 4, 3, sky[1]);
+  rect(cx + 2, sy + 2, cw - 4, sh, sky[0], 12); rect(cx + 2, sy + split, cw - 4, sh - split + 2, sky[2]); rect(cx + 2, sy + split, cw - 4, 2, sky[1]);
   for (let i = 58; i < cw - 12; i += 66) rect(cx + 2 + i, sy + 2, 8, sh, sky[1], 0, 0.09);
-  slot.clip(cx + 2, sy + 2, cw - 4, sh);
-  rect(cx + cw - 196, sy + 100 + 5, 190, 30, 0x2b3560, 15); rect(cx + cw - 196, sy + 100, 190, 30, 0x55639a, 15);
-  rect(cx - 20, sy + sh - 26 + 5, 220, 40, 0x2b3560, 20); rect(cx - 20, sy + sh - 26, 220, 40, 0x55639a, 20);
-  if (foe && !foe.fainted) mon(foe.id, 'front', ch.team.some(m => m.sp === foe.id && m.shiny), cx + cw - 138, sy + 4, 128);
-  if (me && !me.fainted) mon(me.id, 'back', G.S.team.some(m => m.sp === me.id && m.shiny), cx + 12, sy + sh - 126, 128);
-  const alive = pl ? pl.d.alive : v.team.filter(p => !p.fainted).length, foeLeft = pl ? pl.d.foeLeft : v.foeLeft;
+  clipTo(cx + 2, sy + 2, cw - 4, sh);
+  rect(cx + cw - 176, sy + 90, 160, 24, 0x2b3560, 12); rect(cx + cw - 176, sy + 86, 160, 24, 0x55639a, 12);
+  rect(cx - 12, sy + sh - 18, 200, 32, 0x2b3560, 16); rect(cx - 12, sy + sh - 22, 200, 32, 0x55639a, 16);
+  if (foe && !foe.fainted) mon(foe.id, 'front', ch.team.some(m => m.sp === foe.id && m.shiny), cx + cw - 96 - MS / 2, sy + 12, MS);
+  if (me && !me.fainted) mon(me.id, 'back', G.S.team.some(m => m.sp === me.id && m.shiny), cx + 88 - MS / 2, sy + sh - MS + 6, MS);
   const foeDots = []; for (let i = 0; i < v.foeSize; i++) foeDots.push(i < v.foeLeft ? (i === 0 ? 'act' : '') : 'off');
-  if (foe) hpBox(foe, cx + 10, sy + 10, 226, false, foeDots);
-  if (me) hpBox(me, cx + cw - 236, sy + sh - 88, 226, true, v.team.map(p => (p.fainted ? 'off' : p.active ? 'act' : '')));
-  slot.clip(0, 0, PW, SCREEN_H);
-  const px0 = cx + 10, pw2 = cw - 20; let y = sy + sh + 10;
+  if (foe) hpBox(foe, cx + 8, sy + 8, 216, false, foeDots);
+  if (me) hpBox(me, cx + cw - 224, sy + sh - 90, 216, true, v.team.map(p => (p.fainted ? 'off' : p.active ? 'act' : '')));
+  clipTo(0, 0, PW, SCREEN_H);
+  const px0 = cx + 6, pw2 = cw - 12, y = sy + sh + 8, ph = SCREEN_H - 10 - y;
   if (pl) {
-    rect(px0, y, pw2, 214, C.cream, 12);
-    wrap((pl.msg || '').toUpperCase(), pw2 - 28, 'px', 15).slice(0, 6).forEach((l, i) => text(l, px0 + 14, y + 16 + i * 23, C.navy, 'px', 15));
-    px('A next · B skip', px0 + 14, y + 190, C.slate, 11);
-    hot('play', px0, y, pw2, 214, stepPlay);
+    rect(px0, y, pw2, ph, C.cream, 10);
+    wrap((pl.msg || '').toUpperCase(), pw2 - 28, 'px', 14).slice(0, 3).forEach((l, i) => text(l, px0 + 14, y + 12 + i * 20, C.navy, 'px', 14));
+    pxR('A next · B skip', px0 + pw2 - 12, y + ph - 16, C.slate, 9);
+    hot('play', px0, y, pw2, ph, stepPlay);
   } else if (v.done) {
     const L = G.S.last || {}, hy = L.hype && L.hype.length ? ' · hype +' + L.hype.reduce((a, h) => a + h[1], 0) : '';
     const head = v.won ? 'You defended ' + ui.gymName + '!' : G.S.over ? ch.name + ' takes your ' + (G.START_BADGES > 1 ? 'last ' : '') + 'badge. The gym closes.' : 'Your team is out. ' + ch.name + ' takes a badge.';
     const info = v.won ? '+' + num(L.reward || 0) + ' coins' + (L.bonus ? ' · no faints +' + L.bonus : '') + (L.tickets ? ' · tickets +' + L.tickets : '') + hy + (L.lost && L.lost.length ? ' · lost for good: ' + L.lost.join(', ') : '') : G.S.over ? '' : G.S.badges + ' badge' + (G.S.badges === 1 ? '' : 's') + ' left' + (L.lost && L.lost.length ? ' · lost for good: ' + L.lost.join(', ') : '');
-    rect(px0, y, pw2, 214, C.cream, 12);
-    let ty = y + 16; wrap(head.toUpperCase(), pw2 - 28, 'px', 13).forEach(l => { text(l, px0 + 14, ty, C.slate, 'px', 13); ty += 19; });
-    ty += 6; if (info) ty += para(info, px0 + 14, ty, pw2 - 28, C.navy, 'sans', 13) + 10;
-    button('after', G.S.over ? 'See results' : 'To the shop', px0 + 12, Math.max(ty, y + 150), pw2 - 24, 48, 'navy', () => { ui.play = null; shut(); G.afterBattle(); });
+    rect(px0, y, pw2, ph, C.cream, 10);
+    let ty = y + 12; wrap(head.toUpperCase(), pw2 - 200, 'px', 12).slice(0, 3).forEach(l => { text(l, px0 + 14, ty, C.slate, 'px', 12); ty += 17; });
+    if (info) para(info, px0 + 14, ty + 4, pw2 - 200, C.navy, 'sans', 12, 3);
+    button('after', G.S.over ? 'See results' : 'To the shop', px0 + pw2 - 172, y + ph / 2 - 22, 160, 44, 'navy', () => { ui.play = null; ui.hpAnim = null; shut(); G.afterBattle(); });
   } else if (v.forceSwitch) {
-    rect(px0, y, pw2, 214, C.cream, 12); px('Who goes in next?', px0 + 14, y + 16, C.slate, 13);
-    button('send', 'Choose from team', px0 + 12, y + 46, pw2 - 24, 48, 'navy', null, { sheet: { kind: 'switch' } });
+    rect(px0, y, pw2, ph, C.cream, 10); px('Who goes in next?', px0 + 14, y + 10, C.slate, 13);
+    button('send', 'Choose from team', px0 + 12, y + 34, pw2 - 24, 44, 'navy', null, { sheet: { kind: 'switch' } });
   } else {
     if (!v.moves.some(m => m.index === ui.moveSel && !m.disabled)) { const first = v.moves.find(m => !m.disabled); ui.moveSel = first ? first.index : 0; }
-    rect(px0, y, pw2, 122, C.cream, 12);
-    text(fitpx('What will ' + v.me.name + ' do?', pw2 - 150, 12), px0 + 12, y + 11, C.slate, 'px', 12); pxR(v.me.ability, px0 + pw2 - 12, y + 11, C.slate, 12);
+    const ML = pw2 - 136, rx = px0 + ML + 6;
+    rect(px0, y, ML, ph, C.cream, 10); rect(rx, y, 130, ph, C.cream, 10);
+    text(fitpx('What will ' + v.me.name + ' do?', ML - 120, 10), px0 + 10, y + 6, C.slate, 'px', 9); pxR(v.me.ability, px0 + ML - 10, y + 6, C.slate, 9);
     v.moves.forEach((m, i) => {
-      const mw = (pw2 - 30) / 2, mx = px0 + 12 + (i % 2) * (mw + 6), my = y + 32 + (i >> 1) * 42, id = 'move:' + m.index;
-      const on = hot(id, mx, my, mw, 38, () => { if (m.disabled) toast('It cannot use that now.'); else { ui.moveSel = m.index; runTurn('move ' + m.index); } }, { y_: () => open({ kind: 'moveinfo' }) });
+      const mw = (ML - 22) / 2, mx = px0 + 8 + (i % 2) * (mw + 6), my = y + 19 + (i >> 1) * 27, id = 'move:' + m.index;
+      const on = hot(id, mx, my, mw, 25, () => { if (m.disabled) toast('It cannot use that now.'); else { ui.moveSel = m.index; runTurn('move ' + m.index); } }, { y_: () => open({ kind: 'moveinfo' }) });
       if (on && !m.disabled) ui.moveSel = m.index;
-      if (m.index === ui.moveSel) { rect(mx, my, mw, 38, C.navy, 8); rect(mx + 2, my + 2, mw - 4, 34, 0xe3dfcd, 6); }
-      rect(mx + 9, my + 12, 14, 14, C.navy, 3); rect(mx + 11, my + 14, 10, 10, TC[m.type] || 0xcccccc, 1);
-      text(fitpx(m.name, mw - 40, 13), mx + 31, my + 11, C.navy, 'px', 13);
-      if (m.disabled) rect(mx, my, mw, 38, C.cream, 8, 0.6);
-      if (on) ring(mx, my, mw, 38, 8);
+      if (m.index === ui.moveSel) { rect(mx, my, mw, 25, C.navy, 7); rect(mx + 2, my + 2, mw - 4, 21, 0xe3dfcd, 5); }
+      rect(mx + 8, my + 6, 13, 13, C.navy, 3); rect(mx + 10, my + 8, 9, 9, TC[m.type] || 0xcccccc, 1);
+      text(fitpx(m.name, mw - 36, 11), mx + 28, my + 7, C.navy, 'px', 11);
+      if (m.disabled) rect(mx, my, mw, 25, C.cream, 7, 0.6);
+      if (on) ring(mx, my, mw, 25, 7);
     });
-    y += 128;
-    rect(px0, y, pw2, 86, C.cream, 12);
     const sel = v.moves.find(m => m.index === ui.moveSel);
     if (sel) {
       const e = sel.eff, eff = e === null ? '' : e === 0 ? 'No effect' : e > 1 ? 'Super effective ×' + e : e < 1 ? 'Not very effective ×' + e : 'Normal damage';
-      let ix = px0 + 12; [['PP ' + sel.pp + '/' + sel.maxpp, C.slate], [sel.type, C.slate], [sel.cat === 'Status' ? 'Status' : sel.cat + ' ' + (sel.power || '—'), C.slate], [eff, e === null ? C.slate : e > 1 ? 0x176b4d : e < 1 ? 0xa5371f : C.slate]].forEach(p => { if (p[0]) ix += px(p[0], ix, y + 10, p[1], 11) + 12; });
+      let ix = px0 + 10; [['PP ' + sel.pp + '/' + sel.maxpp, C.slate], [sel.type, C.slate], [sel.cat === 'Status' ? 'Status' : sel.cat + ' ' + (sel.power || '—'), C.slate], [eff, e === null ? C.slate : e > 1 ? 0x176b4d : e < 1 ? 0xa5371f : C.slate]].forEach(p => { if (p[0]) ix += px(p[0], ix, y + ph - 13, p[1], 8) + 10; });
     }
-    const canSwitch = !v.trapped && v.team.some(p => !p.fainted && !p.active), bw = (pw2 - 32) / 2;
-    button('team', v.trapped ? 'Trapped' : 'Team', px0 + 12, y + 32, bw, 44, 'cream', null, { sheet: { kind: 'switch' }, off: !canSwitch, why: v.trapped ? 'It cannot switch out.' : 'No one else can fight.' });
-    button('details', 'Details', px0 + 20 + bw, y + 32, bw, 44, 'cream', null, { sheet: { kind: 'foeinfo' } });
+    const canSwitch = !v.trapped && v.team.some(p => !p.fainted && !p.active);
+    button('team', v.trapped ? 'Trapped' : 'Team', rx + 6, y + 5, 118, 24, 'cream', null, { sheet: { kind: 'switch' }, off: !canSwitch, why: v.trapped ? 'It cannot switch out.' : 'No one else can fight.' });
+    button('details', 'Details', rx + 6, y + 32, 118, 24, 'cream', null, { sheet: { kind: 'foeinfo' } });
+    button('log', 'Log', rx + 6, y + 59, 118, 24, 'cream', null, { sheet: { kind: 'log' } });
   }
-  void alive; void foeLeft;
-  return SCREEN_H;
-}
-function battleAside() {
-  const B = G.B, v = G.playerView(), pl = ui.play, x = 10, w = SW - 20, y = 8, h = SCREEN_H - 16;
-  rect(x, y, w, h, C.black, 16); rect(x + 2, y + 2, w - 4, h - 4, C.cream, 14);
-  text('Battle log', x + 14, y + 12, C.navy, 'sansb', 16);
-  const alive = pl ? pl.d.alive : v.team.filter(p => !p.fainted).length;
-  text(fitpx('You ' + alive + ', ' + B.ch.name + ' ' + v.foeLeft, w - 28, 10), x + 14, y + 36, C.slate, 'px', 10);
-  rect(x + 2, y + 54, w - 4, 1, 0xd9d5c3);
-  const hidden = pl ? pl.lines.length - pl.i : 0, all = B.lines.slice(0, B.lines.length - hidden).slice(-40), fresh = pl ? pl.i : Math.min(all.length, B.fresh || all.length);
-  const rows = [];
-  all.forEach((l, i) => {
-    const old = i < all.length - fresh, turn = l.c === 'turn', f = turn ? 'px' : l.c === 'info' ? 'sansm' : 'sans', z = turn ? 10 : 12;
-    const base = turn ? C.slate : l.c === 'p2' ? 0x8a2f1c : l.c === 'info' ? 0x176b4d : C.navy, c = old ? mixc(base, C.cream, 0.45) : base;
-    wrap(turn ? l.t.toUpperCase() : l.t, w - 28, f, z).forEach((s, k) => rows.push({ s, f, z, c, gap: k === 0 && turn ? 6 : 0 }));
-  });
-  let total = 0; const fitRows = [];
-  for (let i = rows.length - 1; i >= 0; i--) { const rh = 17 + rows[i].gap; if (total + rh > h - 70) break; total += rh; fitRows.unshift(rows[i]); }
-  let ty = y + 62; fitRows.forEach(r => { ty += r.gap; text(r.s, x + 14, ty, r.c, r.f, r.z); ty += 17; });
   return SCREEN_H;
 }
 function mixc(a, b, t) { const ch = s => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t) << s; return ch(16) | ch(8) | ch(0); }
@@ -784,27 +772,44 @@ function drawSheet(sh, peek) {
   if (sh.kind === 'name') {
     y = sheetTitle('Gym name?');
     // The name so far, a dash under each of its eighteen places.
-    rect(SX + 3, y + 3, SWD, 62, C.black, 10); rect(SX, y, SWD, 62, C.ink, 10); rect(SX + 2, y + 2, SWD - 4, 58, C.cream, 8);
-    px('Gym leader\'s sign', SX + 10, y + 10, C.slate, 9); pxR(sh.text.length + '/' + NAME_MAX, SX + SWD - 10, y + 10, C.slate, 9);
+    rect(SX + 3, y + 3, SWD, 54, C.black, 10); rect(SX, y, SWD, 54, C.ink, 10); rect(SX + 2, y + 2, SWD - 4, 50, C.cream, 8);
+    px('Gym leader\'s sign', SX + 10, y + 8, C.slate, 9); pxR(sh.text.length + '/' + NAME_MAX, SX + SWD - 10, y + 8, C.slate, 9);
     const step = (SWD - 20) / NAME_MAX;
-    for (let i = 0; i < NAME_MAX; i++) { const cx = SX + 10 + i * step; if (i < sh.text.length) textC(sh.text[i], cx + step / 2, y + 29, C.navy, 'sansb', 14); rect(cx + 2, y + 50, step - 4, 2, i === sh.text.length ? C.rust : i < sh.text.length ? C.navy : 0xb9b39c); }
-    y += 74;
-    const letters = (sh.lower ? 'abcdefghijklmnopqrstuvwxyz' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') + "0123456789 -'.!&", cw = SWD / 7;
-    rect(SX, y, SWD, 6 * 36 + 8, C.ink, 10); rect(SX + 2, y + 2, SWD - 4, 6 * 36 + 4, 0x27305d, 8);
+    for (let i = 0; i < NAME_MAX; i++) { const cx = SX + 10 + i * step; if (i < sh.text.length) textC(sh.text[i], cx + step / 2, y + 22, C.navy, 'sansb', 16); rect(cx + 2, y + 44, step - 4, 2, i === sh.text.length ? C.rust : i < sh.text.length ? C.navy : 0xb9b39c); }
+    y += 64;
+    const letters = (sh.lower ? 'abcdefghijklmnopqrstuvwxyz' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') + "0123456789 -'.!&", cols = 14, cw = (SWD - 8) / cols, rh = 30, rows = Math.ceil(letters.length / cols);
+    rect(SX, y, SWD, rows * rh + 8, C.ink, 10); rect(SX + 2, y + 2, SWD - 4, rows * rh + 4, 0x27305d, 8);
     for (let i = 0; i < letters.length; i++) {
-      const ch = letters[i], kx = SX + (i % 7) * cw, ky = y + 4 + Math.floor(i / 7) * 36;
-      const on = hot('k:' + i, kx + 1, ky, cw - 2, 36, () => { if (sh.text.length < NAME_MAX) sh.text += ch; else toast('That is as long as the sign goes.'); });
-      if (on) { rect(kx + 2, ky + 2, cw - 4, 32, C.ink, 7); rect(kx + 4, ky + 4, cw - 8, 28, C.gold, 5); }
-      if (ch === ' ') rect(kx + cw / 2 - 8, ky + 24, 16, 2, on ? C.ink : C.text); else textC(ch, kx + cw / 2, ky + 8, on ? C.ink : C.text, 'sansb', 15);
+      const ch = letters[i], kx = SX + 4 + (i % cols) * cw, ky = y + 4 + Math.floor(i / cols) * rh;
+      const on = hot('k:' + i, kx, ky, cw, rh, () => { if (sh.text.length < NAME_MAX) sh.text += ch; else toast('That is as long as the sign goes.'); });
+      if (on) { rect(kx + 1, ky + 1, cw - 2, rh - 2, C.ink, 6); rect(kx + 3, ky + 3, cw - 6, rh - 6, C.gold, 4); }
+      if (ch === ' ') rect(kx + cw / 2 - 7, ky + 20, 14, 2, on ? C.ink : C.text); else textC(ch, kx + cw / 2, ky + 6, on ? C.ink : C.text, 'sansb', 14);
     }
-    y += 6 * 36 + 16;
+    y += rows * rh + 16;
     const bw = (SWD - 16) / 3;
-    button('case', sh.lower ? 'ABC' : 'abc', SX, y, bw, 38, 'plain', () => { sh.lower = !sh.lower; });
-    button('del', 'Del', SX + bw + 8, y, bw, 38, 'plain', () => nameDel(sh));
-    button('ok', 'OK', SX + 2 * (bw + 8), y, bw, 38, 'gold', () => nameDone(sh));
-    y += 48;
+    button('case', sh.lower ? 'ABC' : 'abc', SX, y, bw, 34, 'plain', () => { sh.lower = !sh.lower; });
+    button('del', 'Del', SX + bw + 8, y, bw, 34, 'plain', () => nameDel(sh));
+    button('ok', 'OK', SX + 2 * (bw + 8), y, bw, 34, 'gold', () => nameDone(sh));
+    y += 42;
     pxC('B delete · Select abc · Start OK', SW / 2, y, C.dim, 8);
-    return y + 14;
+    return y + 12;
+  }
+  if (sh.kind === 'help') {
+    y = sheetTitle('How it works');
+    y += soft('Buy team members, evolutions, moves and items in the shop, then lock your team. Only then do three challengers show up: let one in and fight. Everyone heals between battles. Every fourth battle is a League inspection with a twist, announced ahead.', y, 12);
+    y += soft(G.START_BADGES > 1 ? 'You have ' + G.START_BADGES + ' badges: a challenger who beats you takes one, and the gym closes when the last is gone.' : 'Your gym has one badge: a challenger who beats you takes it, and the gym closes.', y, 12);
+    y += soft('Wins build hype, which raises your gym\'s rank and opens ticket sales, legendaries and a bigger shop.', y, 12);
+    y += soft('Buttons: A chooses, B goes back, Start presses the gold button, L and R turn the page. In the shop, X moves a team member between team and box and Y saves a card for later. In battle, X is Team and Y is Details.', y, 12);
+    return closeBtn(y);
+  }
+  if (sh.kind === 'log') {
+    y = sheetTitle('Battle log');
+    G.B.lines.slice(-80).forEach(l => {
+      const turn = l.c === 'turn', f = turn ? 'px' : 'sans', z = turn ? 10 : 12, c = turn ? C.gold : l.c === 'p2' ? C.bad : l.c === 'info' ? C.good : C.text;
+      if (turn) y += 6;
+      wrap(turn ? l.t.toUpperCase() : l.t, SWD, f, z).forEach(r => { if (seen(y, 16)) text(r, SX, y, c, f, z); y += 16; });
+    });
+    return closeBtn(y + 8);
   }
   if (sh.kind === 'quit') {
     y = sheetTitle('Quit this run?'); y += soft('The run ends now with ' + S.stats.wins + ' battle' + (S.stats.wins === 1 ? '' : 's') + ' won.', y);
@@ -813,26 +818,26 @@ function drawSheet(sh, peek) {
   }
   if (sh.kind === 'gymtypes') {
     y = sheetTitle('Gym type'); y += soft('A typed gym\'s team, recruits and eggs fit its theme. Mixed takes any type.', y);
-    const all = [''].concat(G.GYM_TYPES), bw = (SWD - 10) / 3;
+    const all = [''].concat(G.GYM_TYPES), bw = (SWD - 25) / 6;
     all.forEach((t, i) => {
-      const bx = SX + (i % 3) * (bw + 5), by = y + Math.floor(i / 3) * 45, col = t ? TC[t] : C.cream, sel = ui.gymType === t;
+      const bx = SX + (i % 6) * (bw + 5), by = y + Math.floor(i / 6) * 45, col = t ? TC[t] : C.cream, sel = ui.gymType === t;
       const on = hot('type:' + t, bx, by, bw, 40, () => { ui.gymType = t; savePrefs(); shut(); });
       rect(bx, by, bw, 40, sel ? C.ink : col, 8); rect(bx + 2, by + 2, bw - 4, 36, sel ? col : C.panel, 6);
-      pxC(t || 'Mixed', bx + bw / 2, by + 14, sel ? C.ink : col, 9, sel);
+      pxC(t || 'Mixed', bx + bw / 2, by + 14, sel ? C.ink : col, 8, sel);
       if (on || sel) stroke(bx - 2, by - 2, bw + 4, 44, on ? C.text : C.gold, 10, 2);
     });
-    return closeBtn(y + Math.ceil(all.length / 3) * 45 + 6);
+    return closeBtn(y + Math.ceil(all.length / 6) * 45 + 6);
   }
   if (sh.kind === 'trainers') {
     const n = Rom.loaded ? Rom.trainerCount() : 0; y = sheetTitle('Character art');
     if (!n) { trainer(0, SX, y, 64); y += Math.max(70, para('This is the placeholder. Put your own Emerald in Games/GBA on the card to choose from its trainer pictures.', SX + 74, y, SWD - 74, C.soft, 'sans', 12) + 10); return closeBtn(y); }
-    const bw = (SWD - 16) / 3;
+    const bw = (SWD - 32) / 5;
     for (let i = 0; i < n; i++) {
-      const bx = SX + (i % 3) * (bw + 8), by = y + Math.floor(i / 3) * 80, sel = i === ui.trainerPic % n;
+      const bx = SX + (i % 5) * (bw + 8), by = y + Math.floor(i / 5) * 80, sel = i === ui.trainerPic % n;
       const on = hot('tr:' + i, bx, by, bw, 72, () => { ui.trainerPic = i; savePrefs(); shut(); });
       if (!peek || i < 9) { rect(bx, by, bw, 72, sel ? C.gold : C.ink, 8); rect(bx + 3, by + 3, bw - 6, 66, sel ? 0x55639a : 0x3b477a, 5); if (seen(by, 72)) trainer(i, bx + bw / 2 - 32, by + 4, 64); if (on) stroke(bx - 3, by - 3, bw + 6, 78, C.text, 10, 3); }
     }
-    return closeBtn(y + Math.ceil(n / 3) * 80 + 6);
+    return closeBtn(y + Math.ceil(n / 5) * 80 + 6);
   }
   if (sh.kind === 'achievements') {
     const got = G.meta.ach || {}; y = sheetTitle('Achievements · ' + G.ACHIEVEMENTS.filter(a => got[a.id]).length + ' of ' + G.ACHIEVEMENTS.length);
@@ -847,36 +852,41 @@ function drawSheet(sh, peek) {
   }
   return 0;
 }
-function plainAside() { return legend(16, [['D-pad', 'move'], ['A', 'choose'], ['B', 'back'], ['X', 'move to box'], ['Y', 'save a card'], ['Start', 'lock team'], ['L / R', 'page']]); }
 
 // ---------- the frame ----------
 const views = {
-  title: { page: titlePage, bar: titleBar, aside: titleAside, start: beginRun },
-  shop: { page: shopPage, bar: shopBar, aside: plainAside, start: () => toast(G.lockTeam()) },
-  challengers: { page: challengerPage, aside: plainAside },
-  battle: { page: battlePage, aside: battleAside },
-  over: { page: overPage, bar: overBar, aside: plainAside, start: () => { G.S = null; } }
+  title: { page: titlePage, bar: titleBar, start: beginRun },
+  shop: { page: shopPage, bar: shopBar, start: () => toast(G.lockTeam()) },
+  challengers: { page: challengerPage },
+  battle: { page: battlePage },
+  over: { page: overPage, bar: overBar, start: () => { G.S = null; } }
 };
 function sync() { const name = rootName(); if (name !== ui.root) { ui.root = name; ui.sheet = null; page.scroll = 0; page.focus = null; side.scroll = 0; side.focus = null; if (name === 'battle') { ui.moveSel = 1; ui.play = null; } } return views[name]; }
 function draw() {
-  for (let pass = 0; pass < 4; pass++) {
-    const view = sync(), barH = view.bar ? 72 : 0;
-    slot.clip(); OX = 0; OY = 0; slot.rect(0, 0, 720, SCREEN_H, C.black); slot.rect(0, 0, PW, SCREEN_H, C.bg);
-    Z = page; page.hots = []; page.active = !ui.sheet; page.viewH = SCREEN_H - barH;
-    slot.clip(0, 0, PW, page.viewH); OY = -page.scroll; page.contentH = view.page();
-    if (view.bar) { slot.clip(0, SCREEN_H - barH, PW, barH); OY = 0; view.bar(); }
-    slot.clip(0, 0, PW, SCREEN_H); OY = 0;
-    if (ui.sheet) rect(0, 0, PW, SCREEN_H, 0x05070f, 0, 0.6);
-    if (ui.toast) { const lines = wrap(ui.toast, PW - 56, 'sans', 13), h = lines.length * 18 + 20; rect(16, SCREEN_H - barH - h - 12, PW - 32, h, C.bad, 10); rect(17, SCREEN_H - barH - h - 11, PW - 34, h - 2, 0x2a1f25, 9); lines.forEach((l, i) => textC(l, PW / 2, SCREEN_H - barH - h - 2 + i * 18, C.text, 'sans', 13)); }
-    const pf = page.hots.find(h => h.id === page.focus), peek = !ui.sheet && pf && pf.sheet ? pf.sheet : null;
-    Z = side; side.hots = []; side.active = !!ui.sheet; side.viewH = SCREEN_H; side.x = PW;
-    slot.clip(PW, 0, SW, SCREEN_H); OX = PW; OY = 0; rect(0, 0, SW, SCREEN_H, ui.sheet ? C.bg : C.black); rect(0, 0, 1, SCREEN_H, C.line);
-    OY = -side.scroll;
-    if (ui.sheet || peek) { side.contentH = drawSheet(ui.sheet || peek, !ui.sheet) + 12; if (peek) { OY = 0; rect(1, SCREEN_H - 30, SW - 1, 30, C.black, 0, 0.85); pxC('A to open', SW / 2, SCREEN_H - 21, C.gold, 10); } }
-    else side.contentH = view.aside();
-    OX = 0; OY = 0; slot.clip();
-    const a = settle(page, page.viewH), b = settle(side, SCREEN_H);
-    if (!a && !b) break;
+  for (let pass = 0; pass < 6; pass++) {
+    const view = sync(), barH = view.bar ? BAR : 0;
+    slot.clip(); OX = 0; OY = 0; rect(0, 0, PW, SCREEN_H, C.bg);
+    Z = page; page.hots = []; page.active = !ui.sheet; page.viewH = SCREEN_H - barH; page.top = 0;
+    clipTo(0, 0, PW, page.viewH); OY = -page.scroll; page.contentH = view.page();
+    if (view.bar) { clipTo(0, SCREEN_H - barH, PW, barH); OY = 0; view.bar(); }
+    slot.clip(); OY = 0;
+    let grew = false;
+    side.hots = []; side.active = !!ui.sheet;
+    if (ui.sheet) {
+      rect(0, 0, PW, SCREEN_H, 0x05070f, 0, 0.72);
+      const bh = Math.max(70, Math.min(SCREEN_H - 16, side.contentH || 220)), by = Math.round((SCREEN_H - bh) / 2), bx = (PW - SW) / 2;
+      rect(bx + 2, by + 3, SW + 4, bh + 4, C.black, 14); rect(bx - 2, by - 2, SW + 4, bh + 4, C.line, 14); rect(bx, by, SW, bh, C.bg, 12);
+      Z = side; side.viewH = bh; side.top = by; side.x = bx; side.w = SW;
+      clipTo(bx, by, SW, bh); OX = bx; OY = by - side.scroll;
+      const h = drawSheet(ui.sheet) + 10;
+      OX = 0; OY = 0;
+      if (h > bh) { const track = bh - 12, len = Math.max(16, track * bh / h); rect(bx + SW - 6, by + 6 + (track - len) * Math.min(1, side.scroll / (h - bh)), 3, len, C.line, 2); }
+      slot.clip();
+      if (h !== side.contentH) { side.contentH = h; grew = true; }
+    }
+    if (ui.toast) { const lines = wrap(ui.toast, PW - 56, 'sans', 13), h = lines.length * 18 + 16, ty = SCREEN_H - barH - h - 8; rect(16, ty, PW - 32, h, C.bad, 10); rect(17, ty + 1, PW - 34, h - 2, 0x2a1f25, 9); lines.forEach((l, i) => textC(l, PW / 2, ty + 8 + i * 18, C.text, 'sans', 13)); }
+    const a = settle(page, page.viewH), b = ui.sheet ? settle(side, side.viewH) : false;
+    if (!a && !b && !grew) break;
   }
 }
 function keys(p, rep) {
@@ -886,8 +896,8 @@ function keys(p, rep) {
   if (rep & BTN.DOWN) move(z, 0, 1);
   if (p & BTN.LEFT) move(z, -1, 0);
   if (p & BTN.RIGHT) move(z, 1, 0);
-  if (p & BTN.L) { z.scroll -= 300; for (let i = 0; i < 4; i++) move(z, 0, -1); }
-  if (p & BTN.R) { z.scroll += 300; for (let i = 0; i < 4; i++) move(z, 0, 1); }
+  if (p & BTN.L) turnPage(z, -1);
+  if (p & BTN.R) turnPage(z, 1);
   if (ui.sheet && ui.sheet.kind === 'name' && p & (BTN.B | BTN.START | BTN.SELECT)) { if (p & BTN.START) nameDone(ui.sheet); else if (p & BTN.B) nameDel(ui.sheet); else ui.sheet.lower = !ui.sheet.lower; return; }
   if (p & BTN.A && f) { if (f.act) f.act(); else if (f.sheet && !ui.sheet) open(Object.assign({}, f.sheet)); }
   else if (p & BTN.B) { if (ui.sheet) { const v = ui.root === 'battle' && G.B && !G.B.done ? G.playerView() : null; if (ui.sheet.kind === 'sigpick' && ui.sheet.first) { G.skipSignature(); shut(); } else if (!(v && v.forceSwitch && ui.sheet.kind === 'switch')) close(); } }
